@@ -693,3 +693,6 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .ui-reduced-motion .overdrive-indicator.is-ready, .ui-reduced-motion .overdrive-indicator.is-active { animation: none !important; }
 .ui-root.ui-reduced-motion[data-view="playing"] .hitmarker.is-active { animation: none !important; opacity: 1; scale: 1; }
 .ui-root.ui-reduced-motion[data-view="playing"] .hitmarker[data-type="headshot"].is-active::before, .ui-root.ui-reduced-motion[data-view="playing"] .hitmarker[data-type="kill"].is-active::before, .ui-root.ui-reduced-motion[data-view="playing"] .hitmarker[data-type="headshot"].is-active::after, .ui-root.ui-reduced-motion[data-view="playing"] .hitmarker[data-type="kill"].is-active::after { animation: none !important; opacity: 1; }
+
+.quick-presets { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 24px; border-top:1px solid var(--line); }
+.quick-presets span { color:var(--muted); font-size:11px; }

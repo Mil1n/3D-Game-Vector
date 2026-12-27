@@ -1,3 +1,4 @@
+import { CONFIG_PRESETS } from '../core/SettingsManager.js';
 const DIFFICULTIES = {
   easy: ['Синхронизация', 'Больше ресурсов и мягче темп директора.'],
   normal: ['Оперативная', 'Сбалансированный протокол Нулевой решётки.'],
@@ -613,6 +614,7 @@ export class UIManager {
     this._showScreen(`<section class="overlay-screen overlay-screen--settings" role="dialog" aria-modal="true" aria-labelledby="settings-title"><article class="settings-panel">
       <header class="settings-header"><div><p class="eyebrow">КОНФИГУРАЦИЯ ОПЕРАТОРА</p><h1 id="settings-title">Настройки</h1></div><button class="close-button" type="button" data-action="back" aria-label="Закрыть настройки"><span aria-hidden="true">×</span><small>ESC</small></button></header>
       <div class="settings-layout"><nav class="settings-tabs" aria-label="Разделы настроек">${Object.entries(tabs).map(([key, label], index) => `<button type="button" data-settings-tab="${key}" aria-selected="${this.settingsTab === key}"><span>0${index + 1}</span>${label}</button>`).join('')}</nav><div class="settings-content" data-settings-content>${this._settingsTabMarkup(this.settingsTab)}</div></div>
+      <div class="quick-presets" aria-label="Быстрые профили"><span>Быстрые профили:</span><button type="button" class="button-compact" data-action="preset" data-value="performance">Производительность</button><button type="button" class="button-compact" data-action="preset" data-value="fidelity">Качество</button><button type="button" class="button-compact" data-action="preset" data-value="comfort">Комфорт</button></div>
       <footer class="settings-footer"><button class="text-button" type="button" data-action="reset-settings">Сбросить настройки</button><span>Изменения сохраняются автоматически</span><button class="button-compact" type="button" data-action="back">Готово</button></footer>
     </article></section>`, 'settings');
   }
@@ -870,6 +872,7 @@ export class UIManager {
       this.tutorial.hidden = true;
       this._emit('ui:skip-tutorial');
     } else if (action === 'fullscreen') this._toggleFullscreen();
+    else if (action === 'preset') this._applyPreset(trigger.dataset.value);
     else if (action === 'reset-settings') this._resetSettings();
     else if (action === 'reset-save') this._resetSave();
     else if (action === 'bind-key') this._captureBinding(trigger, trigger.dataset.settingPath);
@@ -967,6 +970,19 @@ export class UIManager {
 
   _onFullscreenChange() {
     this.root.querySelectorAll('[data-fullscreen-label]').forEach((node) => { node.textContent = document.fullscreenElement ? 'Выйти' : 'Включить'; });
+  }
+
+  async _applyPreset(name) {
+    const preset = CONFIG_PRESETS[name];
+    if (!preset || !window.confirm('Применить профиль настроек? Остальные параметры сохранятся.')) return;
+    try {
+      this.settings = await this.settingsManager.update(preset);
+      this._applyAccessibilitySettings();
+      this._renderSettings();
+      this.showToast({ type: 'success', message: 'Профиль применён. Остальные настройки сохранены.' });
+    } catch (error) {
+      this.showToast({ type: 'warning', message: 'Не удалось применить профиль настроек.' });
+    }
   }
 
   async _resetSettings() {

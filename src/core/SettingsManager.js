@@ -75,6 +75,12 @@ const deepFreeze = (value) => {
 
 export const DEFAULT_SETTINGS = deepFreeze(defaults);
 
+export const CONFIG_PRESETS = deepFreeze({
+  performance: { graphics: { quality: 'low', resolutionScale: 0.75, shadows: false, shadowQuality: 'off', antialias: false, bloom: false, particles: 'low', maxPixelRatio: 1, fpsLimit: 60 } },
+  fidelity: { graphics: { quality: 'high', resolutionScale: 1, shadows: true, shadowQuality: 'high', antialias: true, bloom: true, particles: 'high', maxPixelRatio: 1.5, fpsLimit: 0 } },
+  comfort: { accessibility: { reducedMotion: true, highContrast: true, screenFlash: 0.1, uiScale: 1.15 }, gameplay: { headBob: 0, cameraShake: 0, slideTilt: 0, hitStop: 0, subtitles: true } },
+});
+
 const validBindings = (source) => {
   const result = {};
   for (const [action, fallback] of Object.entries(DEFAULT_BINDINGS)) {
