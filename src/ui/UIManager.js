@@ -1,3 +1,4 @@
+import {blankTrack,encodeTrack,decodeTrack,reachableTrack,startTrack,walkTrack,sampleTrack,START,FINISH} from './TrackWorkshop.js';
 import { CONFIG_PRESETS } from '../core/SettingsManager.js';
 const DIFFICULTIES = {
   easy: ['Синхронизация', 'Больше ресурсов и мягче темп директора.'],
@@ -236,6 +237,7 @@ export class UIManager {
           <button type="button" data-action="achievements"><span>Достижения</span><small>Результаты протоколов</small></button>
           <button type="button" data-action="statistics"><span>Статистика</span><small>Архив оператора</small></button>
           <button type="button" data-action="controls"><span>Управление</span><small>Движение и боевые системы</small></button>
+          <button type="button" data-action="track-workshop"><span>Мастерская трасс</span><small>Своя логическая трасса без боя</small></button>
         </nav>
       </section>
       <aside class="profile-card" aria-label="Профиль оператора"><div class="profile-card__header"><span>ОПЕРАТОР</span><b>VN-${escapeHTML(String(this.profile?.id ?? '071').slice(-3).toUpperCase())}</b></div><div class="level-orbit"><span>${formatInteger(progression.level ?? 1)}</span><small>УРОВЕНЬ</small></div><dl class="profile-metrics"><div><dt>Успешных операций</dt><dd>${formatInteger(stats.wins)}</dd></div><div><dt>Лучший счёт</dt><dd>${formatInteger(stats.bestScore)}</dd></div></dl><div class="profile-signal"><i></i><span>Профиль синхронизирован</span></div></aside>
@@ -609,6 +611,36 @@ export class UIManager {
     this.initialized = false;
   }
 
+  showTrackWorkshop(){
+    this.returnView='main-menu';
+    if(!this.track){try{this.track=decodeTrack(localStorage.getItem('vector-track-v1')||'');}catch{this.track=sampleTrack();}}
+    this.trackRun=null;this.trackMessage='Выберите клетки для маршрута.';
+    this._renderTrack();
+  }
+  _renderTrack(){
+    const audit=reachableTrack(this.track),r=this.trackRun;
+    const grid=this.track.map((v,i)=>{
+      const label=i===START?'С':i===FINISH?'Ф':r?.position===i?'●':v===1?'■':v===2?(r?.marked.includes(i)?'✓':'◆'):'·';
+      return `<button class="track-cell" type="button" data-action="track-cell" data-value="${i}" data-block="${v}" aria-label="Клетка ${i+1}: ${i===START?'старт':i===FINISH?'финиш':v===1?'стена':v===2?'точка':'проход'}" ${r||i===START||i===FINISH?'disabled':''}>${label}</button>`;
+    }).join('');
+    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true"><article class="archive-panel"><header class="settings-header"><div><p class="eyebrow">TRACK // WORKSHOP</p><h1>Мастерская трасс</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><p>Отдельная логическая трасса 12×8. Нажатие циклически меняет проход, стену и контрольную точку. Пройдите все точки и дойдите до финиша. Без боя, XP и изменения профиля.</p><div tabindex="0" id="track-grid" class="track-grid">${grid}</div><p role="status">${escapeHTML(this.trackMessage||'')} · ${r?'Шаги '+r.steps+' · точки '+r.marked.length+'/'+audit.checkpoints:(audit.ok?'Маршрут доступен':'Маршрут не связан')+' · '+audit.checkpoints+' точек'}</p><div class="track-controls">${r?'<button data-action="track-move" data-value="up">↑</button><button data-action="track-move" data-value="left">←</button><button data-action="track-move" data-value="down">↓</button><button data-action="track-move" data-value="right">→</button><button data-action="track-edit">Вернуться к редактору</button>':'<button data-action="track-start">Проверить трассу</button><button data-action="track-template">Шаблон</button><button data-action="track-clear">Очистить</button><button data-action="track-save">Сохранить</button>'}</div>${r?'':'<label>Код для обмена<textarea id="track-code" rows="3" maxlength="125">${escapeHTML(encodeTrack(this.track))}</textarea></label><button data-action="track-import">Загрузить код</button>'}</div><footer class="settings-footer"><button data-action="back">Назад</button></footer></article></section>`,'track');
+    if(r)this.screen.querySelector('#track-grid')?.focus({preventScroll:true});
+  }
+  _trackAction(action,value){
+    try{
+      if(action==='track-cell'&&!this.trackRun){
+        const i=Number(value);if(!Number.isInteger(i)||i<=START||i>=FINISH)return;
+        const next=[...this.track];next[i]=(next[i]+1)%3;if(next.filter(v=>v===2).length>12)next[i]=0;this.track=next;
+      }else if(action==='track-template'){this.track=sampleTrack();this.trackRun=null;}
+      else if(action==='track-clear'){if(!window.confirm('Очистить трассу?'))return;this.track=blankTrack();this.trackRun=null;}
+      else if(action==='track-start'){this.trackRun=startTrack(this.track);this.trackMessage='Тест: стрелки или кнопки движения.';}
+      else if(action==='track-edit'){this.trackRun=null;this.trackMessage='Редактор';}
+      else if(action==='track-move'&&this.trackRun){this.trackRun=walkTrack(this.track,this.trackRun,value);if(this.trackRun.done)this.trackMessage='Трасса пройдена!';}
+      else if(action==='track-save'){localStorage.setItem('vector-track-v1',encodeTrack(this.track));this.trackMessage='Сохранено локально.';}
+      else if(action==='track-import'){const field=this.screen.querySelector('#track-code');const next=decodeTrack(field.value.trim());if(!window.confirm('Заменить текущую трассу?'))return;this.track=next;this.trackMessage='Код загружен.';}
+    }catch(error){this.trackMessage=error.message||'Ошибка трассы';}
+    this._renderTrack();
+  }
   _renderSettings() {
     const tabs = { graphics: 'Графика', controls: 'Управление', audio: 'Звук', accessibility: 'Доступность', data: 'Данные' };
     this._showScreen(`<section class="overlay-screen overlay-screen--settings" role="dialog" aria-modal="true" aria-labelledby="settings-title"><article class="settings-panel">
@@ -856,6 +888,8 @@ export class UIManager {
     else if (action === 'tutorial') this._emit('ui:start', { difficulty: this.difficulty, mapId: this.mapId, map: this.mapId, tutorial: true, mode: 'tutorial', continue: true });
     else if (action === 'difficulty') this._selectDifficulty(trigger.dataset.value);
     else if (action === 'map') this._selectMap(trigger.dataset.value);
+    else if (action === 'track-workshop') this.showTrackWorkshop();
+    else if (action.startsWith('track-')) this._trackAction(action,trigger.dataset.value);
     else if (action === 'settings') this.showSettings(this.activeView === 'pause' ? 'pause' : 'main-menu');
     else if (['achievements', 'statistics', 'controls'].includes(action)) this._showInfoView(action);
     else if (action === 'resume') this._emit('ui:resume');
@@ -899,13 +933,17 @@ export class UIManager {
   }
 
   _onRootKeydown(event) {
+    if(this.activeView==='track'&&this.trackRun&&!event.target.matches('input,textarea,select')){
+      const direction={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[event.key];
+      if(direction){event.preventDefault();this._trackAction('track-move',direction);return;}
+    }
     if (event.repeat) return;
     if (this.activeView === 'upgrade' && ['1', '2', '3'].includes(event.key)) {
       this.screen.querySelectorAll('[data-action="select-upgrade"]')[Number(event.key) - 1]?.click();
       return;
     }
     if (event.key !== 'Escape' || this.bindingCapture) return;
-    if (['settings', 'statistics', 'achievements', 'controls'].includes(this.activeView)) {
+    if (['settings', 'statistics', 'achievements', 'controls', 'track'].includes(this.activeView)) {
       event.preventDefault();
       this._returnFromSubview();
     } else if (this.activeView === 'pause') {
