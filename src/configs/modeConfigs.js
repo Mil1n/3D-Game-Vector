@@ -1,0 +1,109 @@
+import { DEFAULT_MAP_ID, MAP_ORDER, resolveMapId } from './mapConfigs.js';
+
+// Mode configuration is independent of the renderer and save layer. Daily
+// parameters only depend on an explicit UTC date and this versioned pool.
+export const MODE_CONFIGS = Object.freeze({
+  run: Object.freeze({ label: 'Прогон', title: 'ПРОГОН // РАЗЛОМ', description: 'Фазовые задачи, Сдвиг и эвакуация.', combat: true, campaignProgress: true }),
+  tutorial: Object.freeze({ label: 'Обучение', title: 'ОБУЧЕНИЕ // ПРОТОКОЛ', description: 'Освойте базовые действия на исходном маршруте.', combat: true, campaignProgress: true }),
+  practice: Object.freeze({ label: 'Тренировка', title: 'СВОБОДНАЯ ТРЕНИРОВКА', description: 'Исследуйте арену в своём темпе: без противников, урона и наград кампании.', combat: false, campaignProgress: false }),
+  trial: Object.freeze({ label: 'На время', title: 'ФАЗОВЫЙ МАРШРУТ', description: 'Пройдите пять контрольных точек по порядку. Учитывается активное время, без противников.', combat: false, campaignProgress: false }),
+  survival: Object.freeze({ label: 'Выживание', title: 'БЕСКОНЕЧНЫЙ ЦИКЛ', description: 'Переживайте волны до окончания попытки. Отдельный рекорд времени и очков.', combat: true, campaignProgress: false }),
+  daily: Object.freeze({ label: 'Челлендж дня', title: 'ДНЕВНОЙ РАЗЛОМ', description: 'Общий сценарий, карта, сложность и seed на текущую дату UTC. Локальные результаты.', combat: true, campaignProgress: false }),
+});
+export const MODE_ORDER = Object.freeze(Object.keys(MODE_CONFIGS));
+export const TRIAL_CHECKPOINT_COUNT = 5;
+export const SURVIVAL_WAVE_SECONDS = 60;
+
+// Variants reuse existing objectives and anomalies; they do not change the
+// campaign's health, resources, phase gates or adversary behavior.
+export const SCENARIO_CONFIGS = Object.freeze({
+  classic: Object.freeze({ id: 'classic', name: 'Исходный вектор', description: 'Оригинальный маршрут с вариативностью фаз.', escalation: null, requiredAnomaly: null }),
+  fragments: Object.freeze({ id: 'fragments', name: 'Рассеянный архив', description: 'Сбор осколков, затем приоритет Сдвига разреженной массы.', escalation: 'collect', requiredAnomaly: 'lowGravity' }),
+  resonator: Object.freeze({ id: 'resonator', name: 'Резонансный контур', description: 'Стабилизация резонатора, затем приоритет кинетического Сдвига.', escalation: 'hold', requiredAnomaly: 'kineticSurge' }),
+  supply: Object.freeze({ id: 'supply', name: 'Карман Архива', description: 'Сбор осколков, затем приоритет Сдвига снабжения.', escalation: 'collect', requiredAnomaly: 'supply' }),
+});
+export const SCENARIO_ORDER = Object.freeze(Object.keys(SCENARIO_CONFIGS));
+const difficulties = Object.freeze(['easy', 'normal', 'hard']);
+// Keep the initial pool stable when additional arenas are added in later versions.
+const dayPool = Object.freeze(['null-grid', 'sky-foundry', 'sunken-relay'].filter((id) => MAP_ORDER.includes(id)));
+const dailyScenarios = Object.freeze(['fragments', 'resonator', 'supply']);
+const own = (record, key) => typeof key === 'string' && Object.hasOwn(record, key);
+
+export function utcDate(date = new Date()) {
+  const parsed = date instanceof Date ? date : (typeof date === 'string' ? new Date(date) : null);
+  if (!parsed || !Number.isFinite(parsed.getTime())) throw new RangeError('Дата челленджа недействительна.');
+  const key = parsed.toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date !== key)) {
+    throw new RangeError('Дата челленджа недействительна.');
+  }
+  return key;
+}
+
+// FNV-1a, followed by Mulberry32. Both use integer operations for a stable
+// sequence across runtimes and are intentionally not a security primitive.
+export function modeSeed(value) {
+  let result = 0x811c9dc5;
+  for (const char of String(value)) result = Math.imul(result ^ char.codePointAt(0), 0x01000193) >>> 0;
+  return result;
+}
+export function createModeRandom(seed) {
+  let state = Number(seed) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+export function modeRandom(seed, stream) {
+  return createModeRandom(modeSeed(`${Number(seed) >>> 0}:${stream}`));
+}
+function pick(values, random) {
+  const value = Number(random());
+  const index = Number.isFinite(value) ? Math.min(values.length - 1, Math.max(0, Math.floor(value * values.length))) : 0;
+  return values[index];
+}
+function makeInfo(mode, { mapId, difficulty, dailyDate = null, seed = null, scenarioId = 'classic' }) {
+  const scenario = SCENARIO_CONFIGS[scenarioId];
+  return Object.freeze({
+    mode, ...MODE_CONFIGS[mode], mapId: resolveMapId(mapId),
+    difficulty: difficulties.includes(difficulty) ? difficulty : 'normal',
+    dailyDate, seed, scenarioId, scenarioName: scenario.name, scenarioDescription: scenario.description,
+    checkpointCount: mode === 'trial' ? TRIAL_CHECKPOINT_COUNT : 0,
+  });
+}
+
+export function getDailyChallenge(date = new Date()) {
+  const dailyDate = utcDate(date);
+  const seed = modeSeed(`vector-null/daily/v1/${dailyDate}`);
+  const random = modeRandom(seed, 'configuration');
+  return makeInfo('daily', {
+    dailyDate, seed,
+    mapId: pick(dayPool.length ? dayPool : [DEFAULT_MAP_ID], random),
+    difficulty: pick(difficulties, random),
+    scenarioId: pick(dailyScenarios, random),
+  });
+}
+
+export function createModeInfo({ mode = null, tutorial = false, mapId = DEFAULT_MAP_ID, difficulty = 'normal', dailyDate, scenarioId = 'classic' } = {}, random = Math.random) {
+  const selected = tutorial || mode === 'tutorial' ? 'tutorial' : own(MODE_CONFIGS, mode) ? mode : 'run';
+  if (selected === 'daily') {
+    // The menu always starts today's challenge; only a retry supplies a pinned UTC date.
+    return getDailyChallenge(dailyDate ?? new Date());
+  }
+  const variant = selected === 'run'
+    ? scenarioId === 'random' ? pick(SCENARIO_ORDER, random) : own(SCENARIO_CONFIGS, scenarioId) ? scenarioId : 'classic'
+    : 'classic';
+  return makeInfo(selected, { mapId, difficulty, scenarioId: variant });
+}
+
+export function modeMetadata(info, { checkpointsCompleted = 0, wave = 0, recordEligible = true } = {}) {
+  const config = info ?? createModeInfo();
+  return {
+    mode: config.mode, modeLabel: config.label, modeTitle: config.title, scenarioId: config.scenarioId,
+    scenarioName: config.scenarioName, dailyDate: config.dailyDate, seed: config.seed,
+    mapId: config.mapId, difficulty: config.difficulty, checkpointsCompleted, checkpointCount: config.checkpointCount,
+    wave, campaignProgress: config.campaignProgress, recordEligible: Boolean(recordEligible),
+  };
+}

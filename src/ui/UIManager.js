@@ -24,6 +24,32 @@ const MAPS = Object.freeze({
   },
 });
 
+const MODES = Object.freeze({
+  run: { label: 'Кампания', badge: 'История', description: 'Стабилизируйте узлы и завершайте этапы комплекса.', glyph: '◈' },
+  tutorial: { label: 'Обучение', badge: 'Начало', description: 'Освойте базовые системы в коротком протоколе.', glyph: '◇' },
+  practice: { label: 'Практика', badge: 'Свободно', description: 'Изучите движение и окружение в своём темпе.', glyph: '⌗' },
+  trial: { label: 'Испытание', badge: 'Маршрут', description: 'Пройдите контрольные точки и проверьте результат.', glyph: '↗' },
+  survival: { label: 'Выживание', badge: 'Волны', description: 'Продержитесь в меняющемся комплексе.', glyph: '≋' },
+  daily: { label: 'Дневное задание', badge: 'UTC', description: 'Единый вариант комплекса на день с фиксированными условиями.', glyph: '✳' },
+});
+const MODE_LABEL = (mode) => MODES[mode === 'normal' ? 'run' : mode]?.label ?? MODES.run.label;
+
+function mapGraphic(id) {
+  // Native vector artwork, not a purported in-game screenshot.
+  const shapes = {
+    'null-grid': '<g fill="#18373f" stroke="#92dfdf" stroke-width=".85"><path d="M66 70 130 40 194 70 129 101Z"/><path d="M39 54 63 42 100 59 77 70Z"/><path d="M159 49 181 36 216 55 193 68Z"/><path d="M113 28 130 20 148 28 130 37Z"/></g><g stroke="#5bacae" fill="none"><path d="M66 70v19l63 32 65-32V70M129 101v20M39 54v15l38 20V70M193 68v17l23-12V55"/><path d="M77 70v15M100 58v10M159 49v10"/><path d="M115 53 130 45 147 53 130 61Z"/></g><g fill="#c6fff7"><circle cx="130" cy="71" r="2"/><circle cx="63" cy="57" r="2"/><circle cx="194" cy="53" r="2"/></g>',
+    'sunken-relay': '<g stroke="#9aced8" stroke-width=".8" fill="#28424b"><path d="M49 73 143 28 213 59 119 105Z"/><path d="M49 73v12l70 31 94-45V59M119 105v11"/><path d="M65 70 106 50 126 60 85 81Z"/><path d="M65 70v-16l41-20 20 10v16L85 81V65Z"/><path d="M65 54 85 65 126 44"/><path d="M134 49 171 31 190 40 153 59Z"/><path d="M153 59v16l37-18V40"/></g><path d="M53 88 95 108M150 98 210 70" stroke="#76e7e0" fill="none" stroke-dasharray="3 5"/>',
+    'sky-foundry': '<g fill="#2a354f" stroke="#9bccec" stroke-width=".8"><path d="M42 79 126 38 216 79 129 120Z"/><path d="M98 37 140 17 183 37 140 57Z"/><path d="M98 37v11l42 19 43-19V37M140 57v10"/><path d="M59 60 89 46 120 60 89 75Z"/><path d="M59 60v12l30 15 31-15V60M89 75v12"/></g><g stroke="#bce9ff" fill="none"><path d="M129 120V87M42 79v10l87 41 87-41V79M140 67v26M183 48v25M98 48v24"/><path d="M135 107 135 83m-4 5 4-5 4 5M179 86v-15m-4 5 4-5 4 5" stroke-dasharray="3 2"/></g>',
+  };
+  return `<svg class="map-art" viewBox="0 0 256 136" fill="none" aria-hidden="true" focusable="false"><path d="M128 8 247 68 128 129 9 68Z" fill="#0c1a28" stroke="#538c9f" stroke-width=".6"/><path d="m9 68 119 61 119-61M128 8v121M40 52l119 60M71 37l119 60M101 22l119 60M40 84l119-61M71 100l119-61M101 115l119-61" stroke="#8dc0c8" stroke-opacity=".13" stroke-width=".6"/>${shapes[id] ?? shapes['null-grid']}<path d="M12 17v-6h10m222 6v-6h-10M12 119v6h10m222-6v6h-10" stroke="#b2ecf6" stroke-opacity=".62"/></svg>`;
+}
+
+function gateGraphic() {
+  return `<svg class="mission-gate" viewBox="0 0 620 248" fill="none" role="presentation" aria-hidden="true" focusable="false"><defs><linearGradient id="gate-fade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#151d2b"/><stop offset="1" stop-color="#213741"/></linearGradient><radialGradient id="gate-portal"><stop stop-color="#c5fff3" stop-opacity=".85"/><stop offset=".26" stop-color="#56e3c9" stop-opacity=".3"/><stop offset="1" stop-color="#80e3d7" stop-opacity="0"/></radialGradient><linearGradient id="gate-rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b9fff0"/><stop offset="1" stop-color="#6b86ac" stop-opacity=".2"/></linearGradient></defs>
+    <path d="M0 204 310 96 620 204M0 224 310 117 620 224M52 248 310 142 568 248M161 248 310 178 459 248M310 92v156M120 144 290 248M500 144 330 248" stroke="#b0d1d6" stroke-opacity=".13"/>
+    <ellipse cx="437" cy="115" rx="128" ry="104" fill="url(#gate-portal)"/><path d="M369 28 437 10 508 35 538 108 507 185 436 218 362 186 332 111Z" fill="url(#gate-fade)" stroke="#447c89" stroke-width="2"/><path d="M384 48 437 32 491 51 515 109 492 168 437 192 381 167 357 111Z" fill="#152a32" stroke="#7ea5ad" stroke-width="1"/><path d="M395 65 437 50 478 66 499 110 477 154 437 172 394 153 375 111Z" fill="url(#gate-portal)" stroke="url(#gate-rim)" stroke-width="2.4"/><path d="M437 77 462 111 437 142 412 111Z" stroke="#98f1dc" stroke-opacity=".8" stroke-width="1.5"/><path d="M332 111h25m158-2h23m-101 83v26m0-208v22" stroke="#8de0d9" stroke-width="2"/><circle cx="437" cy="111" r="5" fill="#d2fff5"/><circle cx="437" cy="111" r="32" fill="#7cdfbf" fill-opacity=".09" stroke="#8de8d1" stroke-dasharray="3 7"/><path d="M367 210 345 239h183l-22-29M328 245h219" fill="#253b48" stroke="#5eacaa" stroke-opacity=".55"/><path d="M243 88 318 68M238 96l60-16m238-20 52 16m-49-9 24 7" stroke="#8de0d9" stroke-opacity=".36"/><g fill="#a3d8d6"><circle cx="310" cy="60" r="2"/><circle cx="555" cy="128" r="1.5"/><circle cx="269" cy="142" r="1.6"/><circle cx="520" cy="23" r="1.2"/></g></svg>`;
+}
+
 const DEFAULT_SETTINGS = Object.freeze({
   audio: { master: 0.8, music: 0.45, weapons: 0.85, effects: 0.75, environment: 0.6, ui: 0.7, muted: false },
   graphics: { quality: 'high', exposure: 1.12, resolutionScale: 1, shadows: true, shadowQuality: 'medium', antialias: true, bloom: true, particles: 'high', maxPixelRatio: 1.5, fpsLimit: 0 },
@@ -114,6 +140,8 @@ export class UIManager {
     this.settings = deepMerge(DEFAULT_SETTINGS, {});
     this.difficulty = 'normal';
     this.mapId = 'null-grid';
+    this.selectedMode = 'run';
+    this.modeInfo = null;
     this.hudState = {};
     this.options = [];
     this.lastKillfeedKey = '';
@@ -170,6 +198,7 @@ export class UIManager {
       <div class="ui-screen" data-ui-screen></div>
       <section class="hud" data-ui-hud hidden aria-label="Игровой интерфейс">
         <section class="hud-objective hud-panel" data-hud-panel="objective"><header><span data-hud="phase">ФАЗА 01</span><b>ТЕКУЩАЯ ЗАДАЧА</b></header><strong data-hud="objective">Ожидание протокола</strong><p data-hud="objective-detail">Сканирование окружения</p><div class="objective-progress"><span data-meter="objective"></span><output data-hud="objective-progress">0%</output></div></section>
+        <section class="hud-mode hud-panel" data-hud-panel="mode" hidden><span data-hud="mode-label"></span><strong data-hud="mode-detail"></strong><small data-hud="mode-badges"></small></section>
         <section class="hud-anomaly hud-panel" data-hud-panel="anomaly"><div class="anomaly-radar" aria-hidden="true"><i></i><i></i><i></i></div><div><span>АНОМАЛИЯ</span><strong data-hud="anomaly">Сеть стабильна</strong></div><output data-hud="shift-countdown">СИНХРОН</output></section>
         <div class="hud-score"><div data-hud-panel="score"><span>СЧЁТ</span><strong data-hud="score">0</strong></div><div data-hud-panel="combo"><span>СЕРИЯ</span><strong data-hud="combo">×1</strong></div></div>
         <section class="momentum-card hud-panel" data-hud-panel="momentum" data-rank="D" role="meter" aria-label="Momentum" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="momentum-rank"><span>STYLE</span><strong data-hud="momentum-rank">D</strong></div><div class="momentum-readout"><header><span>MOMENTUM</span><b data-hud="momentum-multiplier">×1.00</b></header><div class="momentum-meter"><i data-meter="momentum"></i><b></b><b></b><b></b></div><div class="momentum-action"><strong data-hud="momentum-action">ДЕРЖИТЕ ТЕМП</strong><output data-hud="momentum-action-time"></output></div></div></section>
@@ -209,46 +238,146 @@ export class UIManager {
     if (MAPS[this.profile?.mapId]) this.mapId = this.profile.mapId;
     this._readSettings();
     this.difficulty = getPath(this.settings, 'gameplay.difficulty', this.difficulty);
+    if (!Object.hasOwn(DIFFICULTIES, this.difficulty)) this.difficulty = 'normal';
+    if (!Object.hasOwn(MODES, this.selectedMode)) this.selectedMode = 'run';
+    if (!MAPS[this.mapId]) this.mapId = 'null-grid';
     this.returnView = 'main-menu';
     this._hideHud();
     const stats = this.profile?.stats ?? {};
     const progression = this.profile?.progression ?? {};
-    const tutorialCompleted = Boolean(this.profile?.tutorialCompleted);
-    if (!MAPS[this.mapId]) this.mapId = 'null-grid';
+    const tutorialCompleted = Boolean(this.profile?.tutorialCompleted ?? this.profile?.tutorialComplete);
     const selectedMap = MAPS[this.mapId];
-    const difficultyButtons = Object.entries(DIFFICULTIES).map(([key, [label]]) =>
-      `<button type="button" data-action="difficulty" data-value="${key}" aria-pressed="${key === this.difficulty}">${label}</button>`).join('');
+    const difficultyButtons = Object.entries(DIFFICULTIES).map(([key, [label, detail]], index) =>
+      `<button class="difficulty-option" type="button" data-action="difficulty" data-value="${key}" aria-pressed="${key === this.difficulty}"><span class="difficulty-marks" aria-hidden="true">${[0, 1, 2].map(n => `<i class="${n <= index ? 'is-filled' : ''}"></i>`).join('')}</span><b>${label}</b><small>${detail}</small></button>`).join('');
     const mapButtons = Object.entries(MAPS).map(([id, map]) =>
-      `<button class="map-option" type="button" role="radio" data-action="map" data-value="${id}" aria-checked="${id === this.mapId}"><b>${escapeHTML(map.label)}</b><small>${escapeHTML(map.code)}</small></button>`).join('');
-
-    this._showScreen(`<main class="menu-screen" aria-labelledby="main-menu-title">
-      <div class="menu-atmosphere" aria-hidden="true"><span></span><span></span><span></span></div>
-      <header class="menu-topbar"><div class="system-status"><i></i><span>КОМПЛЕКС НА СВЯЗИ</span><b>07-A</b></div><button class="icon-button" type="button" data-action="fullscreen" aria-label="Полноэкранный режим" title="Полный экран">⛶</button></header>
-      <section class="menu-hero"><p class="eyebrow">ЭКСПЕРИМЕНТАЛЬНЫЙ ПРОТОКОЛ // V.07</p><h1 id="main-menu-title" class="game-logo"><span>VECTOR</span><em>//</em><strong>NULL</strong></h1>
-        <p class="hero-copy">Полигон меняет свою геометрию. Завершите протокол и выйдите из Нулевой решётки.</p><p class="desktop-input-notice">FPS рассчитан на клавиатуру и мышь. На сенсорном экране доступна мастерская трасс.</p>
-        <nav class="primary-actions" aria-label="Главное меню">
-          <button class="action-button action-button--primary" type="button" data-action="start" autofocus><span class="action-index">01</span><span><b>Начать забег</b><small>Стабилизировать 3 узла и эвакуироваться</small></span><i>НАЧАТЬ СЕАНС</i></button>
-          <button class="action-button" type="button" data-action="tutorial"><span class="action-index">02</span><span><b>${tutorialCompleted ? 'Повторить обучение' : 'Продолжить обучение'}</b><small>Короткий интерактивный протокол</small></span><i>WASD</i></button>
-        </nav>
-        <section class="map-selector" aria-labelledby="map-selector-label"><div class="map-selector__meta"><span class="field-label" id="map-selector-label">ПОЛИГОН</span><p data-map-detail>${escapeHTML(selectedMap.detail)}</p></div><div class="map-options" role="radiogroup" aria-label="Выбор карты">${mapButtons}</div></section>
-        <div class="difficulty-block"><div><span class="field-label">УРОВЕНЬ УГРОЗЫ</span><p data-difficulty-detail>${escapeHTML(DIFFICULTIES[this.difficulty]?.[1] ?? DIFFICULTIES.normal[1])}</p></div><div class="segmented-control" role="group" aria-label="Сложность">${difficultyButtons}</div></div>
-        <nav class="secondary-actions" aria-label="Дополнительные разделы">
-          <button type="button" data-action="settings"><span>Настройки</span><small>Графика и доступность</small></button>
-          <button type="button" data-action="achievements"><span>Достижения</span><small>Результаты протоколов</small></button>
-          <button type="button" data-action="statistics"><span>Статистика</span><small>Архив оператора</small></button>
-          <button type="button" data-action="controls"><span>Управление</span><small>Движение и боевые системы</small></button>
-          <button type="button" data-action="track-workshop"><span>Мастерская трасс</span><small>Своя логическая трасса без боя</small></button>
-        </nav>
-      </section>
-      <aside class="profile-card" aria-label="Профиль оператора"><div class="profile-card__header"><span>ОПЕРАТОР</span><b>VN-${escapeHTML(String(this.profile?.id ?? '071').slice(-3).toUpperCase())}</b></div><div class="level-orbit"><span>${formatInteger(progression.level ?? 1)}</span><small>УРОВЕНЬ</small></div><dl class="profile-metrics"><div><dt>Успешных операций</dt><dd>${formatInteger(stats.wins)}</dd></div><div><dt>Лучший счёт</dt><dd>${formatInteger(stats.bestScore)}</dd></div></dl><div class="profile-signal"><i></i><span>Локальный профиль</span></div></aside>
-      <footer class="menu-footer"><span>СЕАНС 07 // ПОЛИГОН НЕСТАБИЛЕН</span><span>Выбор: <b data-map-selection>${escapeHTML(selectedMap.label)}</b> // <b data-difficulty-selection>${escapeHTML(DIFFICULTIES[this.difficulty]?.[0] ?? DIFFICULTIES.normal[0])}</b></span></footer>
+      `<button class="map-option" type="button" role="radio" data-action="map" data-value="${id}" aria-checked="${id === this.mapId}" tabindex="${id === this.mapId ? 0 : -1}"><span class="map-artbox">${mapGraphic(id)}<small class="map-code">${escapeHTML(map.code)}</small></span><b>${escapeHTML(map.label)}</b><span>${escapeHTML(map.detail)}</span></button>`).join('');
+    const modeButtons = Object.entries(MODES).filter(([id]) => id !== 'daily').map(([id, mode]) => `<button class="mode-option" type="button" data-action="mode" data-value="${id}" aria-pressed="${id === this.selectedMode}"><span class="mode-glyph" aria-hidden="true">${mode.glyph}</span><span class="mode-copy"><b>${id === 'tutorial' && tutorialCompleted ? 'Повторить обучение' : mode.label}</b><small>${mode.description}</small></span><span class="mode-badge">${mode.badge}</span></button>`).join('');
+    const daily = this._dailyChallenge();
+    this._showScreen(`<main class="menu-screen menu-screen--v2" aria-labelledby="main-menu-title">
+      <div class="menu-wrap">
+        <header class="menu-topbar"><div class="menu-wordmark" aria-label="Vector Null"><span class="brand-sign">V<span>//</span>N</span><span class="brand-title">Vector<span>//</span>Null<small>Командный центр</small></span></div><div class="menu-top-actions"><span class="system-status"><i></i><span>Локальный профиль</span></span><button class="icon-button" type="button" data-action="settings" aria-label="Настройки" title="Настройки">⚙</button><button class="icon-button" type="button" data-action="fullscreen" aria-label="Полноэкранный режим" title="Полный экран">⛶</button></div></header>
+        <section class="mission-banner"><div class="banner-copy"><span class="menu-kicker"><i></i> Экспедиция в Нулевую решётку</span><h1 id="main-menu-title">За пределами<br><span>реальности.</span></h1><p>Исследуйте меняющийся комплекс, выбирайте свой протокол и возвращайтесь с новым результатом.</p></div><div class="banner-art">${gateGraphic()}</div><div class="banner-caption"><b>Комплекс 07</b><span>3 сектора</span></div></section>
+        <p class="desktop-input-notice">FPS рассчитан на клавиатуру и мышь. На сенсорном экране доступна мастерская трасс.</p>
+        <div class="menu-columns"><section class="menu-config">
+          <div class="menu-section-heading"><div><span class="section-index">01</span><h2>Выберите режим</h2></div><span>Свой способ исследовать комплекс</span></div>
+          <div class="mode-options" role="group" aria-label="Режим игры">${modeButtons}<button class="mode-option mode-option--daily" type="button" data-action="mode" data-value="daily" aria-pressed="${this.selectedMode === 'daily'}"><span class="mode-glyph" aria-hidden="true">✳</span><span class="mode-copy"><b>Дневное задание</b><small>${escapeHTML(daily.date)} UTC · общие условия</small></span><span class="mode-badge">Сегодня</span></button></div>
+          <div class="menu-section-heading menu-section-heading--map"><div><span class="section-index">02</span><h2>Выберите полигон</h2></div><span data-map-detail>${escapeHTML(selectedMap.detail)}</span></div>
+          <div class="map-options" role="radiogroup" aria-label="Выбор карты">${mapButtons}</div>
+          <div class="menu-section-heading menu-section-heading--difficulty"><div><span class="section-index">03</span><h2>Сложность</h2></div><span data-difficulty-detail>${escapeHTML(DIFFICULTIES[this.difficulty][1])}</span></div>
+          <div class="difficulty-options" role="group" aria-label="Сложность">${difficultyButtons}</div>
+        </section><aside class="menu-sidebar" aria-label="Настройки сеанса и профиль">
+          <section class="mission-summary"><span class="menu-kicker"><i></i> План сеанса</span><h2 data-mode-selection>${escapeHTML(MODE_LABEL(this.selectedMode))}</h2><p data-mode-description>${escapeHTML(MODES[this.selectedMode].description)}</p><dl class="session-details"><div><dt>Полигон</dt><dd data-map-selection>${escapeHTML(selectedMap.label)}</dd></div><div><dt>Сложность</dt><dd data-difficulty-selection>${escapeHTML(DIFFICULTIES[this.difficulty][0])}</dd></div><div data-scenario-row><dt>Вариант</dt><dd>Случайный</dd></div></dl><button class="launch-button" type="button" data-action="start" autofocus><span data-launch-text>Начать сеанс</span><b aria-hidden="true">→</b></button><p class="launch-note" data-mode-note>Режим, полигон и сложность применятся при запуске.</p></section>
+          <section class="daily-card"><span class="daily-card__mark" aria-hidden="true">✳</span><div><span>Дневное задание · UTC</span><h3>${escapeHTML(daily.date)}</h3><p>${escapeHTML(daily.details)}</p></div><button type="button" data-action="mode" data-value="daily" aria-pressed="${this.selectedMode === 'daily'}" class="daily-button">Выбрать задание <span>→</span></button></section>
+          <section class="profile-card profile-card--v2" aria-label="Профиль оператора"><div class="profile-card__header"><span>Профиль оператора</span><b>VN-${escapeHTML(String(this.profile?.id ?? '071').slice(-3).toUpperCase())}</b></div><div class="profile-summary"><div class="level-orbit"><span>${formatInteger(progression.level ?? this.profile?.level ?? 1)}</span><small>уровень</small></div><dl class="profile-metrics"><div><dt>Успешные сеансы</dt><dd>${formatInteger(stats.wins)}</dd></div><div><dt>Лучший счёт</dt><dd>${formatInteger(stats.bestScore)}</dd></div></dl></div>${this._selectedBadgeNames().length ? `<div class="profile-badges">${this._selectedBadgeNames().map(name => `<span>${escapeHTML(name)}</span>`).join('')}</div>` : ''}<button class="profile-link" type="button" data-action="progression">Прогресс и облик <span>→</span></button></section>
+        </aside></div>
+        <nav class="menu-utility" aria-label="Дополнительные разделы"><button type="button" data-action="track-workshop"><span class="utility-icon" aria-hidden="true">⌘</span><span><b>Мастерская трасс</b><small>Своя логическая трасса без боя</small></span><i>→</i></button><button type="button" data-action="achievements"><span class="utility-icon" aria-hidden="true">◈</span><span><b>Достижения</b><small>Ваши открытия</small></span><i>→</i></button><button type="button" data-action="statistics"><span class="utility-icon" aria-hidden="true">▥</span><span><b>Статистика</b><small>Архив результатов</small></span><i>→</i></button><button type="button" data-action="controls"><span class="utility-icon" aria-hidden="true">⌨</span><span><b>Управление</b><small>Клавиши и доступность</small></span><i>→</i></button></nav>
+        <footer class="menu-footer"><span>Vector//Null · командный центр</span><span>Данные хранятся на устройстве</span></footer>
+      </div>
     </main>`, 'main-menu');
+    this._syncMenuSelection();
 
     if (!profile && this.saveManager?.load) {
       Promise.resolve(this.saveManager.load()).then((loaded) => {
         if (loaded && this.activeView === 'main-menu' && loaded !== this.profile) this.showMainMenu(loaded);
       }).catch(() => {});
     }
+  }
+
+  _dailyChallenge() {
+    const daily = this.profile?.dailyChallenge;
+    const date = typeof daily?.dailyDate === 'string' ? daily.dailyDate : new Date().toISOString().slice(0, 10);
+    const map = MAPS[daily?.mapId]?.label;
+    const difficulty = DIFFICULTIES[daily?.difficulty]?.[0];
+    return { date, map, difficulty, details: map && difficulty
+      ? `${map} · ${difficulty}` : 'Полигон и сложность выбираются автоматически для этого дня.' };
+  }
+
+  _selectMode(mode) {
+    if (!Object.hasOwn(MODES, mode)) return;
+    this.selectedMode = mode;
+    this._syncMenuSelection();
+  }
+
+  _syncMenuSelection() {
+    if (!this.screen || this.activeView !== 'main-menu') return;
+    const mode = MODES[this.selectedMode] ?? MODES.run;
+    const daily = this._dailyChallenge();
+    const locked = this.selectedMode === 'daily';
+    this.screen.querySelectorAll('[data-action="mode"]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.value === this.selectedMode)));
+    this.screen.querySelectorAll('[data-action="map"], [data-action="difficulty"]').forEach(button => { button.disabled = locked; });
+    const text = (selector, value) => { const el = this.screen.querySelector(selector); if (el) el.textContent = value; };
+    text('[data-mode-selection]', mode.label);
+    text('[data-mode-description]', mode.description);
+    text('[data-map-selection]', locked ? daily.map ?? 'Задание дня' : MAPS[this.mapId]?.label ?? MAPS['null-grid'].label);
+    text('[data-difficulty-selection]', locked ? daily.difficulty ?? 'Фиксированная' : DIFFICULTIES[this.difficulty]?.[0] ?? DIFFICULTIES.normal[0]);
+    text('[data-launch-text]', ({ daily: 'Начать задание дня', tutorial: 'Начать обучение', practice: 'Начать практику', trial: 'Начать испытание', survival: 'Начать выживание' })[this.selectedMode] ?? 'Начать сеанс');
+    text('[data-mode-note]', locked ? 'Карта и сложность зафиксированы для задания дня.' : 'Режим, полигон и сложность применятся при запуске.');
+    const note = this.screen.querySelector('[data-mode-note]'); if (note) note.hidden = !locked;
+    const scenario = this.screen.querySelector('[data-scenario-row]');
+    if (scenario) scenario.hidden = this.selectedMode !== 'run';
+  }
+
+  _startSelection(mode = this.selectedMode ?? 'run') {
+    const selected = Object.hasOwn(MODES, mode) ? mode : 'run';
+    const daily = selected === 'daily' ? this.profile?.dailyChallenge : null;
+    const mapId = daily?.mapId && MAPS[daily.mapId] ? daily.mapId : this.mapId;
+    const difficulty = daily?.difficulty && Object.hasOwn(DIFFICULTIES, daily.difficulty) ? daily.difficulty : this.difficulty;
+    this._emit('ui:start', { mode: selected, difficulty, mapId, map: mapId, tutorial: selected === 'tutorial', ...(selected === 'run' ? { scenarioId: 'random' } : {}), ...(selected === 'tutorial' ? { continue: true } : {}) });
+  }
+
+  setMode(info = {}) {
+    this._ensureInit();
+    const data = typeof info === 'string' ? { mode: info } : info ?? {};
+    this.modeInfo = { ...data };
+    if (this.root?.dataset) {
+      const mode = data.mode === 'normal' ? 'run' : data.mode;
+      if (Object.hasOwn(MODES, mode)) this.root.dataset.gameplayMode = mode;
+      else delete this.root.dataset.gameplayMode;
+    }
+    this._renderModeHUD();
+    return this;
+  }
+
+  setProfile(profile) {
+    this.profile = profile ?? this.profile;
+    if (this.activeView === 'progression') {
+      const current = this.screen?.querySelector('.archive-content');
+      const scrollTop = current?.scrollTop ?? 0;
+      const active = typeof document !== 'undefined' ? document.activeElement?.dataset : null;
+      this._showInfoView('progression');
+      const rendered = this.screen?.querySelector('.archive-content');
+      if (rendered) rendered.scrollTop = scrollTop;
+      if (active?.action && active?.value) {
+        const match = [...(rendered?.querySelectorAll('[data-action][data-value]') ?? [])]
+          .find(button => button.dataset.action === active.action && button.dataset.value === active.value && !button.disabled);
+        match?.focus({ preventScroll: true });
+      }
+    } else if (this.activeView === 'main-menu') this.showMainMenu(this.profile);
+    return this;
+  }
+
+  _renderModeHUD(extra = {}) {
+    const info = { ...(this.modeInfo ?? {}), ...extra };
+    const mode = info.mode;
+    const panel = this.root?.querySelector?.('[data-hud-panel="mode"]');
+    if (!panel) return;
+    panel.hidden = !mode || !Object.hasOwn(MODES, mode === 'normal' ? 'run' : mode);
+    if (panel.hidden) return;
+    this._setText('mode-label', info.modeLabel ?? info.label ?? MODE_LABEL(mode));
+    const details = [];
+    if (info.scenarioName) details.push(info.scenarioName);
+    if (info.dailyDate && mode === 'daily') details.push(info.dailyDate + ' UTC');
+    if (mode === 'trial' && Number.isFinite(Number(info.checkpointCount)) && Number(info.checkpointCount) > 0) details.push(`Точки: ${formatInteger(info.checkpointsCompleted)}/${formatInteger(info.checkpointCount)}`);
+    if (mode === 'survival' && Number.isFinite(Number(info.wave))) details.push(`Волна ${formatInteger(info.wave)}`);
+    if (info.campaignProgress != null) {
+      const current = typeof info.campaignProgress === 'object' ? info.campaignProgress.current ?? info.campaignProgress.completed : info.campaignProgress;
+      const total = typeof info.campaignProgress === 'object' ? info.campaignProgress.total : null;
+      if (Number.isFinite(Number(current)) && Number.isFinite(Number(total)) && Number(total) > 0) details.push(`Этап ${formatInteger(current)}/${formatInteger(total)}`);
+    }
+    const map = MAPS[info.mapId]?.label;
+    if (!details.length && map) details.push(map);
+    this._setText('mode-detail', details.join(' · ') || 'Сеанс активен');
+    this._setText('mode-badges', this._selectedBadgeNames().join(' · '));
   }
 
   showHUD() {
@@ -262,6 +391,7 @@ export class UIManager {
     this.crosshair.hidden = false;
     this.root.dataset.view = 'playing';
     this.activeView = 'playing';
+    this._renderModeHUD();
     this._syncInputActivation();
     return this;
   }
@@ -318,6 +448,7 @@ export class UIManager {
     this._setText('objective-progress', `${Math.round(percent(objectiveProgress))}%`);
     this._setMeter('objective', objectiveProgress);
     this._setText('phase', state.phase ?? 'ФАЗА 01');
+    if (state.mode || this.modeInfo?.mode) this._renderModeHUD({ ...state, mode: state.mode ?? this.modeInfo?.mode });
 
     const anomaly = state.anomaly;
     const shift = anomaly?.countdown ?? anomaly?.time ?? state.shiftCountdown;
@@ -446,15 +577,26 @@ export class UIManager {
     this._hideWarning(true);
     this._hideHud();
     const victory = ['victory', 'win', 'success', true].includes(kind);
+    const mode = stats.mode ?? this.modeInfo?.mode ?? 'run';
+    const modeName = stats.modeLabel ?? this.modeInfo?.modeLabel ?? this.modeInfo?.label ?? MODE_LABEL(mode);
     const accuracy = finite(stats.accuracy) <= 1 ? finite(stats.accuracy) * 100 : finite(stats.accuracy);
     const upgrades = Array.isArray(stats.upgrades) ? stats.upgrades : [];
     const metric = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
-    this._showScreen(`<main class="results-screen results-screen--${victory ? 'victory' : 'defeat'}" aria-labelledby="results-title"><div class="results-sigil" aria-hidden="true"><i></i><i></i><i></i></div><section class="results-panel">
-      <header class="results-header"><p class="eyebrow">${stats.newBest ? 'НОВЫЙ РЕКОРД' : victory ? 'ПРОТОКОЛ ЗАВЕРШЁН' : 'ПРОТОКОЛ ОБОРВАН'}</p><h1 id="results-title">${victory ? 'Решётка стабилизирована' : 'Сигнал оператора потерян'}</h1><p>${victory ? 'Три фазовых узла сведены. Коридор эвакуации открыт.' : 'Решётка сохранила данные прогона. Комплекс готов к новому запуску.'}</p></header>
-      <div class="result-score"><span>ИТОГОВЫЙ РЕЗУЛЬТАТ</span><strong>${formatInteger(stats.score)}</strong><small>+${formatInteger(stats.xp)} XP</small></div>
-      <dl class="results-grid">${metric('Время прохождения', formatDuration(stats.duration ?? stats.time))}${metric('Ликвидации', formatInteger(stats.kills))}${metric('Попадания в голову', formatInteger(stats.headshots))}${metric('Точность', `${clamp(accuracy, 0, 100).toFixed(1)}%`)}${metric('Получено урона', formatInteger(stats.damageTaken))}${metric('Лучшая серия', `×${Math.max(1, finite(stats.bestCombo, 1)).toFixed(finite(stats.bestCombo, 1) % 1 ? 1 : 0)}`)}${metric('Лучший стиль', escapeHTML(stats.bestStyleRank ?? 'D'))}${metric('Style score', formatInteger(stats.styleScore))}${metric('Overdrive', `${formatInteger(stats.overdriveActivations)} запусков / ${finite(stats.overdriveTime).toFixed(1)} с`)}</dl>
-      <section class="result-upgrades"><h2>Модули забега</h2><div>${upgrades.length ? upgrades.map((upgrade) => `<span>${escapeHTML(upgrade.name ?? upgrade.title ?? upgrade)}</span>`).join('') : '<span class="is-muted">Модули не установлены</span>'}</div></section>
-      <div class="results-actions">${this._actionButton('01', 'Новый забег', 'Сформировать новый протокол', 'restart', true)}<button class="text-button" type="button" data-action="menu">В главное меню</button></div>
+    const primaryLabel = mode === 'trial' ? 'Время испытания' : mode === 'survival' ? 'Счёт выживания' : 'Итоговый результат';
+    const primaryValue = mode === 'trial' ? formatDuration(stats.duration ?? stats.time) : formatInteger(stats.score);
+    const detail = [];
+    if (stats.scenarioName ?? this.modeInfo?.scenarioName) detail.push(stats.scenarioName ?? this.modeInfo.scenarioName);
+    if (mode === 'daily' && (stats.dailyDate ?? this.modeInfo?.dailyDate)) detail.push((stats.dailyDate ?? this.modeInfo.dailyDate) + ' UTC');
+    if (stats.mapId ?? this.modeInfo?.mapId) detail.push(MAPS[stats.mapId ?? this.modeInfo.mapId]?.label ?? '');
+    const extraMetrics = [];
+    if (mode === 'trial' && Number(stats.checkpointCount) > 0) extraMetrics.push(metric('Контрольные точки', `${formatInteger(stats.checkpointsCompleted)}/${formatInteger(stats.checkpointCount)}`));
+    if (mode === 'survival' && Number.isFinite(Number(stats.wave))) extraMetrics.push(metric('Достигнута волна', formatInteger(stats.wave)));
+    this._showScreen(`<main class="results-screen results-screen--v2 results-screen--${victory ? 'victory' : 'defeat'}" aria-labelledby="results-title"><div class="results-sigil" aria-hidden="true"><i></i><i></i><i></i></div><section class="results-panel">
+      <header class="results-header"><span class="result-status"><i></i>${stats.newBest ? 'Новый личный рекорд' : victory ? 'Протокол выполнен' : 'Сеанс завершён'}</span><h1 id="results-title">${victory ? 'Успешное завершение' : 'Сеанс прерван'}</h1><p class="result-mode">${escapeHTML(modeName)}</p><p>${escapeHTML(detail.filter(Boolean).join(' · ') || (victory ? 'Результаты сеанса получены.' : 'Сводка текущего сеанса.'))}</p></header>
+      <div class="result-score"><span>${primaryLabel}</span><strong>${primaryValue}</strong><small>+${formatInteger(stats.xp ?? stats.xpEarned)} XP</small></div>
+      <dl class="results-grid">${metric('Время прохождения', formatDuration(stats.duration ?? stats.time))}${metric('Ликвидации', formatInteger(stats.kills))}${metric('Точность', `${clamp(accuracy, 0, 100).toFixed(1)}%`)}${metric('Получено урона', formatInteger(stats.damageTaken))}${metric('Лучшая серия', `×${Math.max(1, finite(stats.bestCombo, 1)).toFixed(finite(stats.bestCombo, 1) % 1 ? 1 : 0)}`)}${metric('Лучший стиль', escapeHTML(stats.bestStyleRank ?? 'D'))}${metric('Очки стиля', formatInteger(stats.styleScore))}${metric('Overdrive', `${formatInteger(stats.overdriveActivations)} запусков / ${finite(stats.overdriveTime).toFixed(1)} с`)}${extraMetrics.join('')}</dl>
+      <section class="result-upgrades"><h2>Модули сеанса</h2><div>${upgrades.length ? upgrades.map((upgrade) => `<span>${escapeHTML(upgrade.name ?? upgrade.title ?? upgrade)}</span>`).join('') : '<span class="is-muted">Модули не установлены</span>'}</div></section>
+      <div class="results-actions"><button class="launch-button" type="button" data-action="restart" autofocus><span>Повторить режим</span><b aria-hidden="true">→</b></button><button class="profile-link" type="button" data-action="menu">В главное меню</button></div>
     </section></main>`, 'results');
   }
 
@@ -608,6 +750,7 @@ export class UIManager {
     this.root.classList.remove('ui-root', 'ui-high-contrast', 'ui-reduced-motion');
     this.root.style.removeProperty('--ui-scale');
     this.root.removeAttribute('data-view');
+    this.root.removeAttribute('data-gameplay-mode');
     this.initialized = false;
   }
 
@@ -757,8 +900,8 @@ export class UIManager {
   _showInfoView(type) {
     const fromPause = this.activeView === 'pause' || this.returnView === 'pause';
     this.returnView = fromPause ? 'pause' : 'main-menu';
-    const titles = { statistics: 'Статистика', achievements: 'Достижения', controls: 'Управление' };
-    const content = type === 'statistics' ? this._statisticsMarkup() : type === 'achievements' ? this._achievementsMarkup() : this._controlsMarkup();
+    const titles = { statistics: 'Статистика', achievements: 'Достижения', controls: 'Управление', progression: 'Прогресс и облик' };
+    const content = type === 'statistics' ? this._statisticsMarkup() : type === 'achievements' ? this._achievementsMarkup() : type === 'progression' ? this._progressionMarkup() : this._controlsMarkup();
     this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="archive-title"><article class="archive-panel"><header class="settings-header"><div><p class="eyebrow">АРХИВ // ОПЕРАТОР</p><h1 id="archive-title">${titles[type]}</h1></div><button class="close-button" type="button" data-action="back" aria-label="Закрыть"><span aria-hidden="true">×</span><small>ESC</small></button></header><div class="archive-content">${content}</div><footer class="settings-footer"><span>Данные обновляются после каждого забега</span><button class="button-compact" type="button" data-action="back">Назад</button></footer></article></section>`, type);
   }
 
@@ -772,6 +915,72 @@ export class UIManager {
       ['Общий счёт', formatInteger(stats.totalScore), 'Сумма очков'], ['Время в комплексе', formatDuration(stats.playTimeSeconds), 'Активное время'],
     ];
     return `<div class="stat-grid">${cards.map(([label, value, note]) => `<article><span>${label}</span><strong>${value}</strong><small>${note}</small></article>`).join('')}</div><section class="archive-note"><h2>Интерпретация</h2><p>${runs ? `Оператор завершил ${formatInteger(wins)} из ${formatInteger(runs)} зафиксированных выходов. Полная статистика хранится локально в профиле.` : 'Архив пока пуст. Завершите первый забег, чтобы открыть оперативную статистику.'}</p></section>`;
+  }
+
+  _selectedBadgeNames(profile = this.profile) {
+    const view = profile?.progressionView ?? {};
+    const catalog = Array.isArray(profile?.masteryCatalog) ? profile.masteryCatalog : Array.isArray(view.masteryCatalog) ? view.masteryCatalog : [];
+    const selected = new Set(view.mastery?.selected ?? profile?.progression?.mastery?.selected ?? []);
+    return catalog.filter(item => item?.unlocked && (item.selected === true || selected.has(item.id)))
+      .map(item => String(item.name ?? item.label ?? '')).filter(Boolean).slice(0, 3);
+  }
+
+  _progressionMarkup() {
+    const profile = this.profile ?? {};
+    const progression = profile.progression ?? {};
+    const view = profile.progressionView ?? {};
+    const history = Array.isArray(view.runHistory) ? view.runHistory : Array.isArray(progression.runHistory) ? progression.runHistory : Array.isArray(profile.runHistory) ? profile.runHistory : [];
+    const bests = view.personalBests ?? progression.personalBests ?? profile.personalBests ?? {};
+    const cosmetics = Array.isArray(profile.cosmeticsCatalog) ? profile.cosmeticsCatalog : Array.isArray(view.cosmetics) ? view.cosmetics : [];
+    const mastery = Array.isArray(profile.masteryCatalog) ? profile.masteryCatalog : Array.isArray(view.masteryCatalog) ? view.masteryCatalog : [];
+    const loadout = view.loadout ?? progression.loadout ?? {};
+    const selectedMastery = new Set(view.mastery?.selected ?? progression.mastery?.selected ?? []);
+    const selectedCount = mastery.filter(item => item?.unlocked && (item.selected || selectedMastery.has(item.id))).length;
+    const level = Math.max(1, finite(view.level ?? progression.level ?? profile.level, 1));
+    const total = formatInteger(view.totalXp ?? progression.totalExperience ?? profile.totalXp);
+    const progress = clamp(view.levelProgress ?? 0, 0, 100);
+    const progressNote = Number.isFinite(Number(view.experienceToNext)) ? `До следующего уровня: ${formatInteger(view.experienceToNext)} XP` : 'Уровень обновляется после завершения сеанса.';
+    const safeColor = (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : '#8be9ef';
+    const cosmeticCard = (item) => {
+      const kind = item.kind;
+      if (!['theme', 'reticle'].includes(kind)) return '';
+      const unlocked = item.unlocked === true;
+      const selected = item.selected === true || loadout[kind] === item.id;
+      const color = safeColor(item.color ?? item.accent);
+      return `<button class="cosmetic-card" type="button" data-action="select-cosmetic" data-kind="${kind}" data-value="${escapeHTML(item.id)}" aria-pressed="${selected}" ${unlocked ? '' : 'disabled'}><span class="cosmetic-preview cosmetic-preview--${kind}" style="--cosmetic-color:${color}" aria-hidden="true"><i></i><b></b></span><b>${escapeHTML(item.name ?? item.label ?? item.id)}</b><small>${escapeHTML(item.description ?? item.detail ?? '')}</small><span class="cosmetic-state">${selected ? 'Активно' : unlocked ? 'Выбрать' : escapeHTML(item.requirement ?? `Уровень ${formatInteger(item.level ?? 1)}`)}</span></button>`;
+    };
+    const masterCard = (item) => {
+      const selected = item.selected === true || selectedMastery.has(item.id);
+      const unlocked = item.unlocked === true;
+      return `<button class="mastery-card" type="button" data-action="select-mastery" data-value="${escapeHTML(item.id)}" aria-pressed="${selected}" ${!unlocked || (!selected && selectedCount >= 3) ? 'disabled' : ''}><span class="mastery-icon" aria-hidden="true">◇</span><span><b>${escapeHTML(item.name ?? item.label ?? item.id)}</b><small>${escapeHTML(item.description ?? item.detail ?? '')}</small><em>${selected ? 'Отображается в профиле' : unlocked ? 'Выбрать знак' : escapeHTML(item.requirement ?? 'Условие пока не выполнено')}</em></span></button>`;
+    };
+    const dateLabel = (record) => {
+      if (!record?.at) return '—';
+      const date = new Date(record.at);
+      return Number.isFinite(date.valueOf()) ? new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'UTC' }).format(date) : '—';
+    };
+    const records = ['normal', 'trial', 'survival', 'daily'].map(mode => {
+      const record = bests[mode];
+      const bestDuration = view.modeStats?.[mode]?.bestDuration;
+      const duration = Number(bestDuration) > 0 ? bestDuration : mode === 'trial' && record?.victory && Number(record.duration) > 0 ? record.duration : null;
+      const value = mode === 'trial' ? duration != null ? formatDuration(duration) : '—' : record ? formatInteger(record.score) : '—';
+      const note = mode === 'trial' ? duration != null ? 'Лучшее успешное время' : 'Нет успешного времени'
+        : mode === 'survival' ? duration != null ? `Самый долгий сеанс: ${formatDuration(duration)}` : 'Самый долгий сеанс: —'
+        : record ? `${formatDuration(record.duration)} · ${dateLabel(record)}` : 'Нет результата';
+      return `<article class="record-card"><span>${MODE_LABEL(mode)}${mode === 'survival' ? ' · лучший счёт' : ''}</span><strong>${value}</strong><small>${note}</small></article>`;
+    }).join('');
+    const rows = history.slice(0, 40).map(record => {
+      const map = MAPS[record.mapId]?.label ?? '—';
+      const result = record.victory ? 'Завершён' : 'Прерван';
+      const details = [map, record.difficulty && DIFFICULTIES[record.difficulty]?.[0], record.mode === 'daily' && record.dailyDate ? record.dailyDate + ' UTC' : null].filter(Boolean).join(' · ');
+      return `<tr><td><b>${escapeHTML(MODE_LABEL(record.mode))}</b><small>${escapeHTML(details)}</small></td><td><span class="history-status ${record.victory ? 'is-win' : ''}">${result}</span></td><td>${formatInteger(record.score)}</td><td>${formatDuration(record.duration)}</td><td>${formatInteger(record.xpEarned)} XP</td><td>${dateLabel(record)}</td></tr>`;
+    }).join('');
+    const subsection = (kind, title) => `<section class="progression-group"><h3>${title}</h3><div class="cosmetic-grid">${cosmetics.filter(item => item?.kind === kind).map(cosmeticCard).join('') || '<p class="archive-note">Каталог пока недоступен.</p>'}</div></section>`;
+    return `<section class="progression-overview"><div class="progression-level"><span>Уровень оператора</span><strong>${formatInteger(level)}</strong><small>${total} XP всего</small></div><div class="progression-xp"><h2>Путь оператора</h2><p>${escapeHTML(progressNote)}</p><div class="profile-progress" role="progressbar" aria-label="Прогресс уровня" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress)}"><i style="width:${progress}%"></i></div><small>Облики и знаки меняют оформление, а не игровые параметры.</small></div></section>
+      <section class="progression-group"><h3>Личные рекорды</h3><div class="records-grid">${records}</div></section>
+      ${subsection('theme','Темы интерфейса')}${subsection('reticle','Цвет прицела')}
+      <section class="progression-group"><h3>Знаки мастерства <small>${selectedCount}/3</small></h3><div class="mastery-grid">${mastery.map(masterCard).join('') || '<p class="archive-note">Каталог пока недоступен.</p>'}</div></section>
+      <section class="progression-group"><h3>История сеансов</h3>${rows ? `<div class="history-scroll"><table class="run-history"><thead><tr><th>Режим</th><th>Итог</th><th>Счёт</th><th>Время</th><th>Опыт</th><th>Дата UTC</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="archive-note">История пуста. Завершите первый сеанс.</p>'}</section>`;
   }
 
   _achievementsMarkup() {
@@ -883,14 +1092,17 @@ export class UIManager {
       return;
     }
     const action = trigger.dataset.action;
-    if (action === 'start') this._emit('ui:start', { difficulty: this.difficulty, mapId: this.mapId, map: this.mapId, tutorial: false, mode: 'run' });
-    else if (action === 'tutorial') this._emit('ui:start', { difficulty: this.difficulty, mapId: this.mapId, map: this.mapId, tutorial: true, mode: 'tutorial', continue: true });
+    if (action === 'start') this._startSelection();
+    else if (action === 'tutorial') this._startSelection('tutorial');
+    else if (action === 'mode') this._selectMode(trigger.dataset.value);
     else if (action === 'difficulty') this._selectDifficulty(trigger.dataset.value);
     else if (action === 'map') this._selectMap(trigger.dataset.value);
     else if (action === 'track-workshop') this.showTrackWorkshop();
     else if (action.startsWith('track-')) this._trackAction(action,trigger.dataset.value);
     else if (action === 'settings') this.showSettings(this.activeView === 'pause' ? 'pause' : 'main-menu');
-    else if (['achievements', 'statistics', 'controls'].includes(action)) this._showInfoView(action);
+    else if (['achievements', 'statistics', 'controls', 'progression'].includes(action)) this._showInfoView(action);
+    else if (action === 'select-cosmetic') this._emit('ui:select-cosmetic', { kind: trigger.dataset.kind, id: trigger.dataset.value });
+    else if (action === 'select-mastery') this._emit('ui:select-mastery', { id: trigger.dataset.value, selected: trigger.getAttribute('aria-pressed') !== 'true' });
     else if (action === 'resume') this._emit('ui:resume');
     else if (action === 'restart') this._emit('ui:restart');
     else if (action === 'menu') this._emit('ui:menu');
@@ -949,6 +1161,12 @@ export class UIManager {
       const direction={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[event.key];
       if(direction){event.preventDefault();event.stopPropagation();this._trackAction('track-move',direction);return;}
     }
+    if (this.activeView === 'main-menu' && event.target?.matches?.('[data-action="map"]') && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key) && this.selectedMode !== 'daily') {
+      event.preventDefault(); event.stopPropagation();
+      const ids = Object.keys(MAPS); const index = ids.indexOf(this.mapId);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? ids.length - 1 : (index + (['ArrowLeft','ArrowUp'].includes(event.key) ? -1 : 1) + ids.length) % ids.length;
+      this._selectMap(ids[next]); this.screen.querySelector(`[data-action="map"][data-value="${ids[next]}"]`)?.focus(); return;
+    }
     if (event.repeat) return;
     if (this.activeView === 'upgrade' && ['1', '2', '3'].includes(event.key)) {
       event.preventDefault();
@@ -957,7 +1175,7 @@ export class UIManager {
       return;
     }
     if (event.key !== 'Escape' || this.bindingCapture) return;
-    if (['settings', 'statistics', 'achievements', 'controls', 'track'].includes(this.activeView)) {
+    if (['settings', 'statistics', 'achievements', 'controls', 'track', 'progression'].includes(this.activeView)) {
       event.preventDefault();
       event.stopPropagation();
       this._returnFromSubview();
@@ -969,7 +1187,7 @@ export class UIManager {
   }
 
   _selectDifficulty(value) {
-    if (!DIFFICULTIES[value]) return;
+    if (!Object.hasOwn(DIFFICULTIES, value) || this.selectedMode === 'daily') return;
     this.difficulty = value;
     this._applySetting('gameplay.difficulty', value, false);
     this.screen.querySelectorAll('[data-action="difficulty"]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.value === value)));
@@ -977,19 +1195,22 @@ export class UIManager {
     if (detail) detail.textContent = DIFFICULTIES[value][1];
     const footer = this.screen.querySelector('[data-difficulty-selection]');
     if (footer) footer.textContent = DIFFICULTIES[value][0];
+    this._syncMenuSelection();
     this._emit('ui:difficulty', value, { difficulty: value });
   }
 
   _selectMap(value) {
-    if (!MAPS[value]) return;
+    if (!Object.hasOwn(MAPS, value) || this.selectedMode === 'daily') return;
     this.mapId = value;
     this.screen.querySelectorAll('[data-action="map"]').forEach((button) => {
       button.setAttribute('aria-checked', String(button.dataset.value === value));
+      button.tabIndex = button.dataset.value === value ? 0 : -1;
     });
     const detail = this.screen.querySelector('[data-map-detail]');
     if (detail) detail.textContent = MAPS[value].detail;
     const footer = this.screen.querySelector('[data-map-selection]');
     if (footer) footer.textContent = MAPS[value].label;
+    this._syncMenuSelection();
   }
 
   _captureBinding(button, path) {
@@ -1125,11 +1346,12 @@ export class UIManager {
     this.screen.classList.remove('is-active');
     this.root.dataset.view = view;
     this.activeView = view;
+    const initialFocus = () => this.screen?.querySelector('[data-initial-focus]') ?? this.screen?.querySelector('[autofocus]') ?? this.screen?.querySelector('button:not([disabled]), [tabindex="0"]');
+    initialFocus()?.focus({ preventScroll: true });
     requestAnimationFrame(() => {
       if (revision !== this.screenRevision || this.activeView !== view || this.screen?.hidden) return;
       this.screen?.classList.add('is-active');
-      const focus = this.screen?.querySelector('[data-initial-focus]') ?? this.screen?.querySelector('[autofocus]') ?? this.screen?.querySelector('button:not([disabled]), [tabindex="0"]');
-      focus?.focus({ preventScroll: true });
+      if (!this.screen?.contains(document.activeElement)) initialFocus()?.focus({ preventScroll: true });
     });
   }
 

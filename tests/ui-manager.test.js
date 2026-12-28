@@ -445,3 +445,102 @@ test('warning timer cleanup cancels a pending fade callback', (t) => {
   assert.equal(ui.warningHideTimer, null);
   assert.equal(ui.timers.has(13), false);
 });
+
+test('v2 command centre presents six functional modes, real choices, daily and workshop', () => {
+  const ui = Object.create(UIManager.prototype);
+  ui._ensureInit = ui._hideWarning = ui._hideHud = ui._syncMenuSelection = () => {};
+  ui._readSettings = () => { ui.settings = { gameplay: { difficulty: 'normal' } }; };
+  ui.mapId = 'null-grid'; ui.selectedMode = 'run';
+  let markup;
+  ui._showScreen = (value, view) => { markup = value; assert.equal(view, 'main-menu'); };
+  ui.showMainMenu({ dailyChallenge: { dailyDate: '2026-12-28', mapId: 'sky-foundry', difficulty: 'hard' }, stats: {}, progression: {} });
+  for (const mode of ['run','tutorial','practice','trial','survival','daily']) assert.match(markup, new RegExp(`data-action="mode" data-value="${mode}"`));
+  for (const map of ['null-grid','sunken-relay','sky-foundry']) assert.match(markup, new RegExp(`data-action="map" data-value="${map}"`));
+  assert.match(markup, /data-action="start"/);
+  assert.match(markup, /data-action="track-workshop"/);
+  assert.match(markup, /2026-12-28 UTC/);
+  assert.match(markup, /Случайный/);
+  assert.match(markup, /data-action="progression"/);
+  assert.match(markup, /Небесная литейная · Разрыв/);
+});
+
+test('v2 start emits all selected mode payloads and locks daily conditions to exact challenge', () => {
+  const ui = Object.create(UIManager.prototype);
+  ui.mapId = 'sunken-relay'; ui.difficulty = 'easy';
+  ui.profile = { dailyChallenge: { mapId: 'sky-foundry', difficulty: 'hard', dailyDate: '2026-12-28' } };
+  const events = [];
+  ui._emit = (...args) => events.push(args);
+  for (const mode of ['run', 'tutorial', 'practice', 'trial', 'survival', 'daily']) {
+    ui.selectedMode = mode; ui._startSelection();
+    const [name, payload] = events.at(-1);
+    assert.equal(name, 'ui:start');
+    assert.equal(payload.mode, mode);
+    assert.equal(payload.tutorial, mode === 'tutorial');
+    assert.equal(payload.mapId, mode === 'daily' ? 'sky-foundry' : 'sunken-relay');
+    assert.equal(payload.difficulty, mode === 'daily' ? 'hard' : 'easy');
+    if (mode === 'run') assert.equal(payload.scenarioId, 'random');
+  }
+  ui.selectedMode = 'daily';
+  ui._selectMap('null-grid'); ui._selectDifficulty('normal');
+  assert.equal(ui.mapId, 'sunken-relay'); assert.equal(ui.difficulty, 'easy');
+});
+
+test('v2 mode HUD renders exact checkpoints or survival wave and only selected mastery badges', () => {
+  const ui = Object.create(UIManager.prototype);
+  ui._ensureInit = () => {};
+  const panel = { hidden: true };
+  ui.root = { querySelector: () => panel };
+  const values = {};
+  ui._setText = (key, value) => { values[key] = value; };
+  ui.profile = { masteryCatalog: [{ id:'x', name:'Знак', unlocked:true, selected:true }, { id:'y', name:'Locked', unlocked:false, selected:true }] };
+  ui.setMode({ mode:'trial', label:'Испытание', scenarioName:'Маршрут', checkpointCount:5 });
+  ui._renderModeHUD({ checkpointsCompleted:3 });
+  assert.equal(panel.hidden, false);
+  assert.equal(values['mode-label'], 'Испытание');
+  assert.match(values['mode-detail'], /Точки: 3\/5/);
+  assert.equal(values['mode-badges'], 'Знак');
+  ui.setMode({ mode:'survival', wave:2 });
+  assert.match(values['mode-detail'], /Волна 2/);
+  ui.setMode({});
+  assert.equal(panel.hidden, true);
+});
+
+test('v2 profile escapes history data and makes locked cosmetics unselectable', () => {
+  const ui = Object.create(UIManager.prototype);
+  ui.profile = {
+    progressionView: {
+      level: 2, totalXp: 261, levelProgress: .5, experienceToNext: 779, loadout:{ theme:'theme-null' },
+      mastery:{ selected:['cadet-mark'] },
+      runHistory:[{ mode:'daily', mapId:'null-grid', victory:true, dailyDate:'<svg>', score:43, duration:12, xpEarned:5, at:'2026-12-27T23:59:00Z' }],
+      personalBests:{ normal:{ score:100, duration:20 }, trial:{ score:0, victory:true, duration:25 } },
+      modeStats:{ trial:{ bestDuration:17 }, survival:{ bestDuration:125 } },
+    },
+    cosmeticsCatalog:[
+      { kind:'theme',id:'theme-null', name:'Null', unlocked:true, selected:true, color:'#ffffff' },
+      { kind:'theme',id:'theme-magenta', name:'<locked>', unlocked:false, color:'url(bad)', requirement:'Уровень 3' }
+    ],
+    masteryCatalog:[{id:'cadet-mark',name:'Кадет',unlocked:true,selected:true}]
+  };
+  const markup = ui._progressionMarkup();
+  assert.match(markup,/width:0\.5%/);
+  assert.match(markup,/data-value="theme-magenta" aria-pressed="false" disabled/);
+  assert.match(markup,/data-value="theme-null" aria-pressed="true"\s*>/);
+  assert.match(markup,/data-value="cadet-mark" aria-pressed="true"/);
+  assert.match(markup,/&lt;locked&gt;/);
+  assert.match(markup,/&lt;svg&gt; UTC/);
+  assert.doesNotMatch(markup,/url\(bad\)/);
+  assert.match(markup,/00:17/);
+  assert.match(markup,/02:05/);
+});
+
+test('v2 results use trial time and actual objective telemetry', () => {
+  const ui = Object.create(UIManager.prototype);
+  ui._ensureInit = ui._hideWarning = ui._hideHud = () => {};
+  let markup;
+  ui._showScreen = (value, view) => { markup = value; assert.equal(view, 'results'); };
+  ui.showResults('victory', { mode:'trial', scenarioName:'Контрольный маршрут', score:0, duration:65, checkpointCount:5, checkpointsCompleted:5 });
+  assert.match(markup,/Время испытания<\/span><strong>01:05/);
+  assert.match(markup,/Контрольные точки<\/dt><dd>5\/5/);
+  assert.match(markup,/data-action="restart"/);
+  assert.doesNotMatch(markup,/Три фазовых узла/);
+});

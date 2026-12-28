@@ -1,4 +1,6 @@
 import { FramePacer, adaptiveFpsThreshold } from './FramePacer.js';
+import { ArenaNavigator } from '../ui/ArenaNavigator.js';
+import { decorateProgression, applyProfileAppearance, chooseProfileCosmetic } from './ProfilePresenter.js';
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { EventBus } from './EventBus.js';
@@ -27,7 +29,8 @@ import { UpgradeSystem } from '../systems/UpgradeSystem.js';
 import { AchievementSystem } from '../systems/AchievementSystem.js';
 import { UIManager } from '../ui/UIManager.js';
 import { GAME_CONFIG } from '../configs/gameConfig.js';
-import { DEFAULT_MAP_ID, resolveMapId } from '../configs/mapConfigs.js';
+import { DEFAULT_MAP_ID } from '../configs/mapConfigs.js';
+import { createModeInfo, modeRandom, getDailyChallenge } from '../configs/modeConfigs.js';
 
 const PLAYING_STATES = new Set([GAME_STATES.PLAYING, GAME_STATES.TUTORIAL]);
 const FIXED_STEP = GAME_CONFIG.fixedTimeStep ?? 1 / 60;
@@ -154,6 +157,7 @@ export class Game {
     this.debugRefresh = 0;
     this.matchDifficulty = this.settings.get('gameplay.difficulty', GAME_CONFIG.defaultDifficulty);
     this.matchMapId = DEFAULT_MAP_ID;
+    this.matchModeInfo = createModeInfo({ mapId: this.matchMapId, difficulty: this.matchDifficulty });
     this.matchTutorial = false;
     this.tutorialStep = 0;
     this.tutorialMovement = 0;
@@ -176,6 +180,7 @@ export class Game {
 
   async boot() {
     this.ui.init();
+    this.navigator = new ArenaNavigator(this.uiRoot);
     this.ui.showLoading(0.04, 'Проверка систем комплекса');
     this.state.transition(GAME_STATES.LOADING, { reason: 'boot' });
     this.registerEvents();
@@ -185,6 +190,7 @@ export class Game {
       this.ui.showLoading(0.18, 'Восстановление профиля оператора');
       const profile = await this.save.load();
       this.ui.profile = profile;
+      applyProfileAppearance(document.documentElement, profile);
 
       this.ui.showLoading(0.32, 'Формирование Нулевой решётки');
       this.createSimulation();
@@ -342,11 +348,30 @@ export class Game {
       if (payload?.reset || path === 'reset') this.applySettings(this.settings.getSettings());
       else this.applySettings(this.settings.getSettings(), path, value);
     });
+    on('ui:select-cosmetic', async (selection) => {
+      try {
+        const profile = await chooseProfileCosmetic(this.save, this.settings, selection);
+        applyProfileAppearance(document.documentElement, profile);
+        this.ui.setProfile?.(this.decorateProfile(profile));
+      } catch {
+        this.ui.showToast({ type: 'warning', title: 'Оформление', message: 'Не удалось сохранить выбор. Проверьте доступность награды.' });
+      }
+    });
+    on('ui:select-mastery', async ({ id, selected } = {}) => {
+      try {
+        const profile = await this.save.selectMastery(id, selected);
+        applyProfileAppearance(document.documentElement, profile);
+        this.ui.setProfile?.(this.decorateProfile(profile));
+      } catch {
+        this.ui.showToast({ type: 'warning', title: 'Знаки мастерства', message: 'Не удалось сохранить выбор. Можно выбрать до трёх доступных знаков.' });
+      }
+    });
     on('ui:reset-save', async () => {
       window.clearTimeout(this.profileSaveTimer);
       const profile = await this.save.reset();
-      this.ui.profile = profile;
-      this.ui.showMainMenu(this.decorateProfile(profile));
+      applyProfileAppearance(document.documentElement, profile);
+      this.ui.profile = this.decorateProfile(profile);
+      this.ui.showMainMenu(this.ui.profile);
       this.ui.showToast({ type: 'success', title: 'Профиль очищен', message: 'Статистика и достижения сброшены.' });
     });
 
@@ -388,6 +413,13 @@ export class Game {
     on('director:hud', (hud) => {
       this.lastHud = { ...this.lastHud, ...hud };
       this.ui.updateHUD(this.lastHud);
+      const objective = this.director?.objective;
+      this.navigator?.update({
+        mapId: this.matchMapId, position: this.player?.position, yaw: this.player?.yaw,
+        target: objective?.type === 'collect'
+          ? this.director?.fragments?.find(fragment => fragment.visible)?.position ?? null
+          : ['activate','hold','extract','checkpoint'].includes(objective?.type) ? objective.position : null,
+      });
     });
     on('director:interact', (interact) => {
       this.ui.updateHUD({ interact: interact ? { visible: true, label: interact.text, hold: interact.active, progress: interact.progress, key: 'KeyE' } : null });
@@ -533,6 +565,9 @@ export class Game {
     on('player:landed', ({ impact }) => this.audio.playEffect('land', { gain: Math.min(0.35, 0.08 + impact * 0.014) }));
     on('player:dashStarted', () => this.audio.playEffect('dash'));
     on('debug:toggle', () => { this.debugRefresh = 0; });
+    on('debug:command', () => {
+      if (this.director?.running && this.matchModeInfo?.campaignProgress === false) this.director.recordEligible = false;
+    });
   }
 
   createDebugManager() {
@@ -553,6 +588,7 @@ export class Game {
           return `equipped: ${weapon}`;
         },
         spawnEnemy: (type = 'trooper', count = 1) => {
+          if (this.matchModeInfo?.combat === false) return 'unavailable in movement-only mode';
           const amount = THREE.MathUtils.clamp(Math.floor(Number(count) || 1), 1, 20);
           for (let index = 0; index < amount; index += 1) this.enemies.spawn(String(type));
           return `spawned ${amount} ${type}`;
@@ -625,8 +661,15 @@ export class Game {
     this.debug.registerCommand('filloverdrive', () => this.debug.hooks.fillOverdrive(), 'charge Overdrive');
   }
 
-  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null } = {}) {
+  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic' } = {}) {
     if (this.disposed) return;
+    const modeOptions = { difficulty, tutorial, mapId: mapId ?? map ?? this.matchMapId, mode, dailyDate, scenarioId };
+    let modeInfo;
+    try { modeInfo = createModeInfo(modeOptions); }
+    catch (error) {
+      if (mode !== 'daily') throw error;
+      modeInfo = createModeInfo({ ...modeOptions, dailyDate: undefined });
+    }
     this.input.clear();
     this.pointerLockWarningShown = false;
     this.audio.stopAll('weapons');
@@ -640,7 +683,7 @@ export class Game {
     if (![GAME_STATES.MAIN_MENU, GAME_STATES.VICTORY, GAME_STATES.DEFEAT].includes(this.state.state)) {
       this.returnToMenu({ show: false });
     }
-    const nextMapId = resolveMapId(mapId ?? map ?? this.matchMapId);
+    const nextMapId = modeInfo.mapId;
     const mapChanged = nextMapId !== this.arena.mapId;
     this.matchMapId = nextMapId;
     if (mapChanged) {
@@ -653,8 +696,9 @@ export class Game {
       this.explosiveProps?.setMap?.(this.arena.mapConfig);
     }
     void this.input.requestPointerLock(this.canvas, { rawInput: this.settings.get('controls.rawInput', true) });
-    this.matchDifficulty = ['easy', 'normal', 'hard'].includes(difficulty) ? difficulty : 'normal';
-    this.matchTutorial = Boolean(tutorial);
+    this.matchModeInfo = modeInfo;
+    this.matchDifficulty = modeInfo.difficulty;
+    this.matchTutorial = modeInfo.mode === 'tutorial';
     this.timeScale = 1;
     this.physicsAccumulator = 0;
     this.hitStop?.reset();
@@ -668,27 +712,39 @@ export class Game {
     this.arenaHazards?.reset?.();
     this.explosiveProps?.reset?.();
     this.player.reset(this.arena.getSafePlayerSpawn());
+    // Reset invulnerability after movement-only practice, including a direct retry.
+    this.player.setInvincible?.(!modeInfo.combat);
     this.effects.reset();
     this.enemies.reset();
     this.enemies.setDifficulty(this.matchDifficulty);
+    if (modeInfo.seed !== null) {
+      this.enemies.random = modeRandom(modeInfo.seed, 'npc');
+      this.upgrades.random = modeRandom(modeInfo.seed, 'upgrades');
+    } else {
+      this.enemies.random = Math.random;
+      this.upgrades.random = Math.random;
+    }
     this.weapons.reset();
+    // Prior debug flags must not carry into separately recorded challenges.
+    if (!modeInfo.campaignProgress) this.weapons.setInfiniteAmmo?.(false);
     this.resetCameraPresentation?.();
-    this.weapons.setEnabled(true);
+    this.weapons.setEnabled(modeInfo.combat);
     this.upgrades.reset({ player: this.player, weaponSystem: this.weapons });
     this.momentum?.reset?.();
     this.setOverdriveEffects?.(false, {}, 'reset');
-    this.director.reset({ difficulty: this.matchDifficulty, tutorial: this.matchTutorial });
+    this.director.reset({ difficulty: this.matchDifficulty, tutorial: this.matchTutorial, modeInfo });
     this.achievements.beginRun();
     this.lastHud = {};
     this.tutorialStep = 0;
     this.tutorialMovement = 0;
     this.tutorialComplete = !this.matchTutorial;
+    this.ui.setMode?.(modeInfo);
     this.ui.showHUD();
     this.ui.showInputActivation?.({ fallback: this.input.isFallbackActive });
     if (this.input.isPointerLocked) this.ui.hideInputActivation?.();
     this.director.start();
     const nextState = this.matchTutorial ? GAME_STATES.TUTORIAL : GAME_STATES.PLAYING;
-    this.state.transition(nextState, { difficulty: this.matchDifficulty, tutorial: this.matchTutorial });
+    this.state.transition(nextState, { difficulty: this.matchDifficulty, tutorial: this.matchTutorial, mode: modeInfo.mode });
     if (mapChanged) {
       const mapInfo = this.arena.getMapInfo();
       this.ui.showToast({ type: 'info', title: mapInfo.name, message: mapInfo.description, duration: 4200 });
@@ -774,19 +830,30 @@ export class Game {
     void this.input.exitPointerLock();
     this.input.clear();
     this.audio.play(victory ? 'victory' : 'defeat');
+    const modeInfo = this.matchModeInfo ?? createModeInfo({ difficulty: this.matchDifficulty, tutorial: this.matchTutorial, mapId: this.matchMapId });
+    // Keep campaign achievements and lifetime stats untouched in the dedicated modes.
     let progress = { newBest: false };
+    const result = { ...stats, victory };
     try {
-      progress = await this.achievements.finishRun(victory, stats);
+      if (modeInfo.campaignProgress) progress = await this.achievements.finishRun(victory, stats);
+      else if (['trial', 'survival', 'daily'].includes(modeInfo.mode) && stats?.recordEligible !== false && this.director?.recordEligible !== false) {
+        progress = await this.save.recordModeResult?.(modeInfo, result) ?? progress;
+      }
     } catch (error) {
       console.warn('[Game] Could not persist run results.', error);
       this.ui.showToast({ type: 'warning', title: 'Сохранение', message: 'Результат показан, но профиль не удалось обновить.' });
     }
-    this.ui.profile = this.save.getProfile();
-    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, cause, newBest: progress.newBest });
+    this.ui.profile = this.decorateProfile?.(this.save.getProfile()) ?? this.save.getProfile();
+    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, victory, cause, newBest: Boolean(progress.newBest), modeInfo });
   }
 
   restartMatch() {
-    return this.startMatch({ difficulty: this.matchDifficulty, mapId: this.matchMapId, tutorial: false });
+    const modeInfo = this.matchModeInfo;
+    return this.startMatch({
+      difficulty: this.matchDifficulty, mapId: this.matchMapId, tutorial: false,
+      mode: modeInfo?.mode === 'tutorial' ? 'run' : modeInfo?.mode,
+      dailyDate: modeInfo?.dailyDate ?? undefined, scenarioId: modeInfo?.scenarioId ?? 'classic',
+    });
   }
 
   returnToMenu({ show = true } = {}) {
@@ -864,6 +931,7 @@ export class Game {
   applySettings(settings = this.settings.getSettings()) {
     if (!settings) return;
     this.sceneManager?.applySettings(settings);
+    this.arena?.applyVisualSettings?.(settings);
     this.adaptiveQualityReduced = false;
     this.lowFpsTime = 0;
     if (this.effects && settings.graphics?.particles) this.effects.quality = settings.graphics.particles;
@@ -891,9 +959,13 @@ export class Game {
   decorateProfile(profile = {}) {
     return {
       ...profile,
+      ...decorateProgression(profile),
+      dailyChallenge: getDailyChallenge(),
       achievementsCatalog: this.achievements?.getCatalog?.() ?? [],
       difficulty: this.matchDifficulty,
       mapId: this.matchMapId,
+      mode: this.matchModeInfo?.mode ?? 'run',
+      modeInfo: this.matchModeInfo,
     };
   }
 
@@ -939,24 +1011,27 @@ export class Game {
       return;
     }
     this.physicsAccumulator = Math.min(FIXED_STEP * MAX_SUB_STEPS, this.physicsAccumulator + delta);
+    const movementOnly = this.matchModeInfo?.combat === false;
     let steps = 0;
     if (this.physicsAccumulator >= FIXED_STEP) {
       this.gameplayInput.beginStepBatch();
-      if (this.gameplayInput.wasPressed('overdrive')) this.momentum?.activateOverdrive?.();
+      if (!movementOnly && this.gameplayInput.wasPressed('overdrive')) this.momentum?.activateOverdrive?.();
     }
     while (this.physicsAccumulator >= FIXED_STEP && steps < MAX_SUB_STEPS && PLAYING_STATES.has(this.state.state)) {
       const momentumState = this.momentum?.getState?.();
-      const worldTimeScale = momentumState?.overdrive?.active
+      const worldTimeScale = !movementOnly && momentumState?.overdrive?.active
         ? Number(this.momentum.config?.overdrive?.effects?.worldTimeScale ?? 0.86)
         : 1;
       const worldDelta = FIXED_STEP * THREE.MathUtils.clamp(worldTimeScale, 0.5, 1);
       this.player.fixedUpdate(this.gameplayInput, FIXED_STEP);
       this.world.step(FIXED_STEP);
       this.traversalPads?.update?.(FIXED_STEP, this.player.position);
-      this.arenaHazards?.update?.(worldDelta, this.player.position);
-      this.explosiveProps?.update?.(worldDelta);
-      this.weapons.update(FIXED_STEP, this.gameplayInput);
-      this.enemies.update(worldDelta);
+      if (!movementOnly) {
+        this.arenaHazards?.update?.(worldDelta, this.player.position);
+        this.explosiveProps?.update?.(worldDelta);
+        this.weapons.update(FIXED_STEP, this.gameplayInput);
+        this.enemies.update(worldDelta);
+      }
       this.director.update(worldDelta, this.gameplayInput);
       this.effects.update(FIXED_STEP);
       this.arena.update(worldDelta, this.player.position);
@@ -987,7 +1062,7 @@ export class Game {
       }
     }
     if (this.player.position.y < -8) {
-      this.player.damage(24, { source: 'arena', cause: 'Падение за пределы решётки', bypassArmor: true });
+      if (!movementOnly) this.player.damage(24, { source: 'arena', cause: 'Падение за пределы решётки', bypassArmor: true });
       this.player.teleport(this.arena.getSafePlayerSpawn());
     }
   }
@@ -1240,6 +1315,7 @@ export class Game {
     this.input?.dispose();
     this.assets?.dispose();
     this.save?.dispose();
+    this.navigator?.dispose();
     this.ui?.dispose();
     this.eventBus.clear();
   }

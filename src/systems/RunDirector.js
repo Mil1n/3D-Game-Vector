@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../configs/gameConfig.js';
+import { createModeInfo, modeMetadata, modeRandom, SCENARIO_CONFIGS, SURVIVAL_WAVE_SECONDS } from '../configs/modeConfigs.js';
 
 const PHASES = Object.freeze({
   RECON: 'recon',
@@ -157,9 +158,10 @@ export class RunDirector {
     this.audio = audioManager;
     this.upgradeSystem = upgradeSystem;
     this.momentumSystem = momentumSystem;
+    this.defaultRandom = random;
     this.random = random;
     this.runConfig = runConfig ?? GAME_CONFIG.run;
-    this.maxDurationSeconds = Number.isFinite(this.runConfig.maxDurationSeconds)
+    this.campaignDurationSeconds = Number.isFinite(this.runConfig.maxDurationSeconds)
       ? this.runConfig.maxDurationSeconds
       : (GAME_CONFIG.run.maxDurationSeconds ?? 600);
     this.objectiveVisual = makeObjectiveVisual();
@@ -179,9 +181,16 @@ export class RunDirector {
     this.reset();
   }
 
-  reset({ difficulty = 'normal', tutorial = false } = {}) {
-    this.difficulty = difficulty;
-    this.tutorial = tutorial;
+  reset({ difficulty = 'normal', tutorial = false, modeInfo = null } = {}) {
+    this.modeInfo = modeInfo ?? createModeInfo({ tutorial, difficulty, mapId: this.arena?.mapId });
+    this.difficulty = this.modeInfo.difficulty;
+    this.tutorial = this.modeInfo.mode === 'tutorial';
+    this.scenario = SCENARIO_CONFIGS[this.modeInfo.scenarioId] ?? SCENARIO_CONFIGS.classic;
+    this.random = this.modeInfo.seed !== null ? modeRandom(this.modeInfo.seed, 'director') : this.defaultRandom;
+    this.maxDurationSeconds = (this.modeInfo.combat && this.modeInfo.mode !== 'survival') ? this.campaignDurationSeconds : Infinity;
+    this.checkpointsCompleted = 0;
+    this.wave = 0;
+    this.recordEligible = true;
     this.running = false;
     this.phase = PHASES.RECON;
     this.phaseTime = 0;
@@ -217,6 +226,23 @@ export class RunDirector {
     this.phase = PHASES.RECON;
     this.phaseTime = 0;
     this.matchTime = 0;
+    if (!this.modeInfo.combat) {
+      if (this.modeInfo.mode === 'trial') this.setTrialCheckpoint();
+      else this.objective = { type: 'practice', title: 'СВОБОДНАЯ ТРЕНИРОВКА', detail: 'Перемещайтесь по арене без противников и ограничений времени', progress: 0, position: this.player.position.clone(), radius: 0 };
+      this.objectiveVisual.visible = this.modeInfo.mode === 'trial';
+      this.eventBus?.emit?.('director:phase', { phase: this.phase, label: this.modeInfo.title });
+      this.eventBus?.emit?.('director:announcement', { title: this.modeInfo.title, detail: this.modeInfo.description, duration: 4 });
+      this.pushHUD(true);
+      return;
+    }
+    if (this.modeInfo.mode === 'survival') {
+      this.setSurvivalWave(1);
+      // Same initial encounters and subsequent ambient events as a normal run.
+      this.enemySystem.spawn('trooper');
+      this.enemySystem.spawn('trooper');
+      this.pushHUD(true);
+      return;
+    }
     this.setObjective({
       type: 'activate',
       title: 'АКТИВИРОВАТЬ ФАЗОВЫЙ УЗЕЛ',
@@ -227,14 +253,27 @@ export class RunDirector {
     this.enemySystem.spawn('trooper');
     this.enemySystem.spawn('trooper');
     this.eventBus?.emit?.('director:phase', { phase: this.phase, label: PHASE_LABELS[this.phase] });
-    this.eventBus?.emit?.('director:announcement', { title: 'ВХОД В НУЛЕВУЮ РЕШЁТКУ', detail: 'Стабилизируйте узлы. Выживите. Эвакуируйтесь.', duration: 4 });
+    this.eventBus?.emit?.('director:announcement', { title: this.modeInfo.mode === 'daily' ? this.modeInfo.title : 'ВХОД В НУЛЕВУЮ РЕШЁТКУ', detail: this.modeInfo.scenarioId !== 'classic' ? this.modeInfo.scenarioName + ' // ' + this.modeInfo.scenarioDescription : 'Стабилизируйте узлы. Выживите. Эвакуируйтесь.', duration: 4 });
     this.pushHUD(true);
   }
 
   update(dt, input) {
     if (!this.running || this.phase === PHASES.COMPLETE || this.pendingUpgrade) return;
+    if (!Number.isFinite(dt) || dt <= 0) return;
     this.matchTime += dt;
     this.phaseTime += dt;
+    if (!this.modeInfo.combat) {
+      if (this.modeInfo.mode === 'trial') this.updateTrialCheckpoint();
+      if (this.running) {
+        this.animateObjective(dt);
+        this.refreshModeHUD(dt);
+      }
+      return;
+    }
+    if (this.modeInfo.mode === 'survival') {
+      this.updateSurvival(dt);
+      return;
+    }
     if (this.matchTime >= this.maxDurationSeconds) {
       this.matchTime = this.maxDurationSeconds;
       this.end(false, 'Окно эвакуации закрыто');
@@ -252,6 +291,93 @@ export class RunDirector {
       this.hudTimer = 0.08;
     }
     if ((this.player.health ?? 1) <= 0) this.end(false, this.player.lastDamageCause ?? 'Критическое повреждение');
+  }
+
+  refreshModeHUD(dt) {
+    this.hudTimer -= dt;
+    if (this.hudTimer <= 0) {
+      this.pushHUD();
+      this.hudTimer = 0.08;
+    }
+  }
+
+  setTrialCheckpoint() {
+    const index = this.checkpointsCompleted;
+    this.setObjective({
+      type: 'checkpoint', title: `КОНТРОЛЬНАЯ ТОЧКА ${index + 1}/${this.modeInfo.checkpointCount}`,
+      detail: 'Доберитесь до голубого маркера на его уровне', duration: 1, radius: 3,
+      position: this.getObjectivePoint(index),
+    });
+    this.objective.progress = index / this.modeInfo.checkpointCount;
+  }
+
+  updateTrialCheckpoint() {
+    const objective = this.objective;
+    if (!objective || objective.type !== 'checkpoint') return;
+    // Existing objective points are on the arena's playable platforms. Check
+    // both height and horizontal proximity to avoid activating a raised point below it.
+    if (this.horizontalDistance(this.player.position, objective.position) <= objective.radius
+      && Math.abs(this.player.position.y - objective.position.y) <= 2.4) this.advanceTrialCheckpoint();
+  }
+
+  advanceTrialCheckpoint() {
+    if (!this.running || this.objective?.type !== 'checkpoint') return;
+    this.checkpointsCompleted += 1;
+    this.stats.objectives = this.checkpointsCompleted;
+    if (this.checkpointsCompleted >= this.modeInfo.checkpointCount) {
+      this.objective.progress = 1;
+      this.pushHUD(true);
+      this.end(true);
+      return;
+    }
+    this.setTrialCheckpoint();
+    this.eventBus?.emit?.('director:announcement', {
+      title: `ТОЧКА ${this.checkpointsCompleted}/${this.modeInfo.checkpointCount}`,
+      detail: 'Следующий маркер активен', duration: 1.8,
+    });
+    this.pushHUD(true);
+  }
+
+  setSurvivalWave(wave) {
+    this.wave = wave;
+    // Wave labels group the pre-existing phase pacing: after wave 3 the same
+    // established final-stage ambient loop repeats without an extraction gate.
+    this.phase = wave === 1 ? PHASES.RECON : wave === 2 ? PHASES.ESCALATION : PHASES.FINAL;
+    this.phaseTime = 0;
+    this.objective = {
+      type: 'survival', title: `ВОЛНА ${wave} // ВЫЖИВАНИЕ`,
+      detail: `Следующая волна через ${SURVIVAL_WAVE_SECONDS} с`, progress: 0, radius: 0,
+      position: this.player.position.clone(), duration: SURVIVAL_WAVE_SECONDS,
+    };
+    this.objectiveVisual.visible = false;
+    this.eventBus?.emit?.('director:phase', { phase: this.phase, label: this.objective.title });
+    this.eventBus?.emit?.('director:announcement', { title: this.objective.title, detail: 'Цикл не ограничен временем. Продолжайте попытку.', duration: 2.4 });
+  }
+
+  updateSurvival(dt) {
+    if ((this.player.health ?? 1) <= 0) { this.end(false, this.player.lastDamageCause ?? 'Попытка завершена'); return; }
+    const wave = Math.floor(this.matchTime / SURVIVAL_WAVE_SECONDS) + 1;
+    if (wave !== this.wave) this.setSurvivalWave(wave);
+    const elapsed = this.matchTime % SURVIVAL_WAVE_SECONDS;
+    this.objective.progress = elapsed / SURVIVAL_WAVE_SECONDS;
+    this.objective.detail = `Следующая волна через ${Math.ceil(SURVIVAL_WAVE_SECONDS - elapsed)} с`;
+    this.comboTimer -= dt;
+    if (this.comboTimer <= 0 && this.combo > 1) this.combo = 1;
+    this.updateShift(dt);
+    this.updateSpawning(dt);
+    this.refreshModeHUD(dt);
+  }
+
+  getModeMetadata() {
+    return modeMetadata(this.modeInfo, {
+      checkpointsCompleted: this.checkpointsCompleted, wave: this.wave, recordEligible: this.recordEligible,
+    });
+  }
+
+  getPhaseLabel() {
+    if (this.phase === PHASES.COMPLETE) return PHASE_LABELS[this.phase];
+    if (this.modeInfo.mode === 'survival') return `ВОЛНА ${this.wave} // ВЫЖИВАНИЕ`;
+    return this.modeInfo.combat ? PHASE_LABELS[this.phase] : this.modeInfo.title;
   }
 
   updateObjective(dt, input) {
@@ -322,7 +448,7 @@ export class RunDirector {
     const momentum = this.getMomentumState();
     const reward = this.phase === PHASES.RECON ? 400 : this.phase === PHASES.FINAL ? 1800 : 750;
     const scoreReward = Math.round(reward * momentum.scoreMultiplier);
-    const experienceReward = Math.round(reward * 0.16 * momentum.xpMultiplier);
+    const experienceReward = this.modeInfo.campaignProgress ? Math.round(reward * 0.16 * momentum.xpMultiplier) : 0;
     this.stats.score += scoreReward;
     this.stats.experience += experienceReward;
     this.player.heal?.(this.phase === PHASES.RECON ? 18 : 10);
@@ -415,7 +541,7 @@ export class RunDirector {
   beginEscalation() {
     this.phase = PHASES.ESCALATION;
     this.phaseTime = 0;
-    const collect = this.random() < 0.5;
+    const collect = this.scenario.escalation === 'collect' || (this.scenario.escalation !== 'hold' && this.random() < 0.5);
     if (collect) this.beginCollectObjective();
     else this.setObjective({
       type: 'hold',
@@ -477,16 +603,17 @@ export class RunDirector {
     this.objective = { type, title, detail, duration, radius, position: position.clone(), progress: 0 };
     this.objectiveVisual.position.copy(position);
     this.objectiveVisual.visible = true;
-    const color = type === 'extract' ? 0xff7a43 : type === 'boss' ? 0xd66cff : 0xffc857;
+    const color = type === 'checkpoint' ? 0x67f5ff : type === 'extract' ? 0xff7a43 : type === 'boss' ? 0xd66cff : 0xffc857;
     this.objectiveVisual.userData.ring.material.color.set(color);
     this.objectiveVisual.userData.beam.material.color.set(color);
     this.objectiveVisual.userData.core.material.emissive.set(color);
   }
 
   beginRealityShift(required = false) {
-    if (this.shift || this.pendingUpgrade) return;
+    if (!this.modeInfo.combat || this.shift || this.pendingUpgrade) return;
     const candidates = ANOMALIES.filter((anomaly) => anomaly.id !== this.currentAnomaly?.id);
-    const anomaly = candidates[Math.floor(this.random() * candidates.length)];
+    const preferred = required ? SCENARIO_CONFIGS[this.modeInfo.scenarioId]?.requiredAnomaly : null;
+    const anomaly = candidates.find((candidate) => candidate.id === preferred) ?? candidates[Math.floor(this.random() * candidates.length)];
     this.shift = { stage: 'warning', remaining: 5, anomaly, required };
     this.arena?.beginShift?.(anomaly.id);
     this.audio?.playEnvironment?.('shiftWarning');
@@ -635,7 +762,7 @@ export class RunDirector {
   }
 
   onEnemyKilled(event) {
-    if (!this.running) return;
+    if (!this.running || !this.modeInfo.combat) return;
     this.stats.kills += 1;
     if (event.headshot) this.stats.headshots += 1;
     this.combo = this.comboTimer > 0 ? this.combo + 1 : 1;
@@ -643,7 +770,7 @@ export class RunDirector {
     this.stats.bestCombo = Math.max(this.stats.bestCombo, this.combo);
     const momentum = this.getMomentumState();
     this.stats.score += Math.round((event.score ?? 100) * momentum.scoreMultiplier);
-    this.stats.experience += Math.round((event.elite ? 220 : 18) * momentum.xpMultiplier);
+    if (this.modeInfo.campaignProgress) this.stats.experience += Math.round((event.elite ? 220 : 18) * momentum.xpMultiplier);
     const blast = this.upgradeSystem.onKill({ headshot: event.headshot });
     if (blast > 0 && event.position) {
       this.effects.spawnExplosion(event.position, 2.8, 0x67f5ff);
@@ -654,7 +781,7 @@ export class RunDirector {
   }
 
   onPlayerHit(event = {}) {
-    if (!this.running) return;
+    if (!this.running || !this.modeInfo.combat) return;
     const healthDamage = Number(event.healthDamage);
     const armorDamage = Number(event.armorDamage);
     const hasAppliedBreakdown = Number.isFinite(healthDamage) || Number.isFinite(armorDamage);
@@ -702,6 +829,7 @@ export class RunDirector {
   }
 
   getShiftCountdown() {
+    if (!this.modeInfo.combat) return null;
     if (this.shift) return Math.max(0, this.shift.remaining);
     if (this.pendingTransition === PHASES.SHIFT) {
       return Math.max(0, this.getPhaseStart(PHASES.SHIFT) - this.matchTime);
@@ -754,7 +882,8 @@ export class RunDirector {
       combo: this.combo,
       momentum,
       overdrive: momentum.overdrive,
-      phase: PHASE_LABELS[this.phase],
+      ...this.getModeMetadata(),
+      phase: this.getPhaseLabel(),
       shiftCountdown: this.getShiftCountdown(),
       matchTime: this.matchTime,
     });
@@ -764,6 +893,7 @@ export class RunDirector {
     const accuracy = this.weaponSystem.getAccuracy();
     const momentum = this.momentumSystem?.getStats?.() ?? {};
     return {
+      ...this.getModeMetadata(),
       duration: this.matchTime,
       kills: this.stats.kills,
       headshots: this.stats.headshots,
@@ -798,6 +928,9 @@ export class RunDirector {
 
   forceCompleteObjective() {
     if (!this.objective) return;
+    if (!this.modeInfo.campaignProgress) this.recordEligible = false;
+    if (this.modeInfo.mode === 'trial') { this.advanceTrialCheckpoint(); return; }
+    if (this.modeInfo.mode === 'practice' || this.modeInfo.mode === 'survival') return;
     if (this.objective.type === 'survive') {
       this.matchTime = Math.min(this.objective.gateTime, this.maxDurationSeconds);
       if (this.matchTime >= this.maxDurationSeconds) this.end(false, 'Окно эвакуации закрыто');
@@ -816,7 +949,8 @@ export class RunDirector {
   getDebugData() {
     return {
       phase: this.phase,
-      phaseLabel: PHASE_LABELS[this.phase],
+      ...this.getModeMetadata(),
+      phaseLabel: this.getPhaseLabel(),
       intensity: this.intensity,
       activeEnemies: this.enemySystem.activeCount,
       spawnTimer: this.spawnTimer,

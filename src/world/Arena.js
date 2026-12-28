@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { DEFAULT_MAP_ID, MAP_CONFIGS, resolveMapConfig } from '../configs/mapConfigs.js';
+import { ArenaScenery } from './ArenaScenery.js';
 
 export const ARENA_COLLISION_GROUP = 2;
 
@@ -82,6 +83,24 @@ export class Arena {
     this.materials = this._createMaterials();
     this._applyMapPalette();
     this._animated = {};
+    this.scenery = null;
+    this.sceneryEnabled = options.scenery !== false;
+    this.visualSettings = { quality: options.quality ?? 'medium', reducedMotion: Boolean(options.reducedMotion) };
+    this._visualUnsubscribers = [];
+    if (typeof this.eventBus?.on === 'function') {
+      this._visualUnsubscribers.push(this.eventBus.on('graphics:changed', (settings) => this.applyVisualSettings(settings)));
+      this._visualUnsubscribers.push(this.eventBus.on('settings:changed', ({ settings } = {}) => this.applyVisualSettings(settings)));
+    }
+  }
+
+  /** Rendering options only; these never change the arena's gameplay state. */
+  applyVisualSettings(settings = {}) {
+    const source = settings?.graphics ?? settings ?? {};
+    const quality = source.quality;
+    if (['low', 'medium', 'high'].includes(quality)) this.visualSettings.quality = quality;
+    const reducedMotion = settings?.accessibility?.reducedMotion ?? settings?.reducedMotion;
+    if (typeof reducedMotion === 'boolean') this.visualSettings.reducedMotion = reducedMotion;
+    this.scenery?.applySettings(this.visualSettings);
   }
 
   _createMaterials() {
@@ -217,7 +236,7 @@ export class Arena {
         return this;
       }
       this._removePhysicsBodies();
-      this._clearVisualChildren();
+      this._clearVisualChildren(true);
       this._resetCollections();
     }
     this.world = world;
@@ -230,6 +249,7 @@ export class Arena {
     this._buildCentralSpire();
     this._buildShiftElements();
     this._buildSpawnsAndNavigation();
+    if (this.sceneryEnabled) this.scenery = new ArenaScenery(this.root, this.mapConfig, this.materials, this.visualSettings);
     this._built = true;
     this.reset();
     this._emit('arena:built', {
@@ -255,6 +275,8 @@ export class Arena {
   }
 
   _clearVisualChildren(disposeGeometry = false) {
+    this.scenery?.dispose();
+    this.scenery = null;
     if (disposeGeometry) {
       const sharedGeometry = new Set(Object.values(this.geometries));
       const disposedGeometry = new Set();
@@ -818,6 +840,7 @@ export class Arena {
     if (!this._built || this._disposed) return;
     const dt = Math.min(0.25, Math.max(0, Number(deltaSeconds) || 0));
     this._elapsed += dt;
+    this.scenery?.update(this._elapsed);
     if (this._animated.spire) this._animated.spire.rotation.y += dt * 0.22;
     if (this._animated.halos) {
       this._animated.halos.rotation.y -= dt * 0.4;
@@ -1206,6 +1229,7 @@ export class Arena {
     if (!this._built) return;
     this._pendingShift = null;
     this._elapsed = 0;
+    this.scenery?.update(0);
     this._spawnCursor = 0;
     this._shiftVersion = 0;
     for (const records of Object.values(this.shiftElements)) {
@@ -1232,6 +1256,10 @@ export class Arena {
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
+    for (const unsubscribe of this._visualUnsubscribers) unsubscribe?.();
+    this._visualUnsubscribers.length = 0;
+    this.scenery?.dispose();
+    this.scenery = null;
     this._removePhysicsBodies();
     this.root.removeFromParent();
     const sharedGeometry = new Set(Object.values(this.geometries));

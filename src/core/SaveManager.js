@@ -1,5 +1,8 @@
 import { EventBus } from './EventBus.js';
-import { levelFromExperience } from '../configs/progressionConfig.js';
+import {
+  PROGRESSION_CONFIG, cosmeticUnlocks, getCosmeticCatalog, getMasteryCatalog, levelFromExperience, normalizeProgressionDetails, normalizeRunMode,
+} from '../configs/progressionConfig.js';
+import { applyRunProgression } from './runProgression.js';
 
 export const SAVE_SCHEMA_VERSION = 3;
 export const SAVE_DATABASE_VERSION = 3;
@@ -14,7 +17,7 @@ const finite = (value, fallback = 0, minimum = 0) => {
 };
 const integer = (value, fallback = 0, minimum = 0) => Math.floor(finite(value, fallback, minimum));
 const strings = (value) => Array.isArray(value)
-  ? [...new Set(value.filter((entry) => typeof entry === 'string' && entry.length > 0))]
+  ? [...new Set(value.filter((entry) => typeof entry === 'string' && entry.length > 0 && entry.length <= 120))].slice(0, 512)
   : [];
 const achievements = (value) => {
   if (!Array.isArray(value)) return [];
@@ -28,6 +31,7 @@ const achievements = (value) => {
     if (!id || seen.has(id)) continue;
     seen.add(id);
     result.push(normalized);
+    if (result.length >= 512) break;
   }
   return result;
 };
@@ -35,7 +39,7 @@ const record = (value) => value && typeof value === 'object' && !Array.isArray(v
 
 export function createDefaultProfile(id = DEFAULT_PROFILE_ID) {
   const timestamp = nowIso();
-  return {
+  const profile = {
     id,
     version: SAVE_SCHEMA_VERSION,
     totalXp: 0,
@@ -45,7 +49,7 @@ export function createDefaultProfile(id = DEFAULT_PROFILE_ID) {
     achievements: [],
     unlocks: {
       weapons: ['carbine', 'scatter', 'rail'],
-      cosmetics: ['reticle-vector', 'theme-null'],
+      cosmetics: ['reticle-vector', 'theme-null', 'crosshair-cyan'],
     },
     settings: {},
     bindings: {},
@@ -70,7 +74,7 @@ export function createDefaultProfile(id = DEFAULT_PROFILE_ID) {
       level: 1,
       totalExperience: 0,
       unlockedWeapons: ['carbine', 'scatter', 'rail'],
-      unlockedCosmetics: ['reticle-vector', 'theme-null'],
+      unlockedCosmetics: ['reticle-vector', 'theme-null', 'crosshair-cyan'],
       achievements: [],
     },
     tutorialCompleted: false,
@@ -79,6 +83,9 @@ export function createDefaultProfile(id = DEFAULT_PROFILE_ID) {
     createdAt: timestamp,
     updatedAt: timestamp,
   };
+  profile.progression.bestScore = 0;
+  Object.assign(profile.progression, normalizeProgressionDetails(profile));
+  return profile;
 }
 
 export const DEFAULT_PROFILE = Object.freeze(createDefaultProfile());
@@ -158,13 +165,13 @@ export function validateProfile(input, id = DEFAULT_PROFILE_ID) {
   const bestScore = integer(source.bestScore ?? source.stats?.bestScore);
   const achievementEntries = achievements(source.achievements ?? source.progression?.achievements);
   const unlockedWeapons = strings(source.unlocks?.weapons ?? source.progression?.unlockedWeapons);
-  const unlockedCosmetics = strings(source.unlocks?.cosmetics ?? source.progression?.unlockedCosmetics);
+  const unlockedCosmetics = cosmeticUnlocks({ unlocks: { cosmetics: strings(source.unlocks?.cosmetics ?? source.progression?.unlockedCosmetics) } }, level);
   const tutorialCompleted = source.tutorialComplete === true || source.tutorialCompleted === true;
   const victories = Math.max(integer(source.stats?.wins), integer(source.stats?.victories));
   const lastPlayed = typeof source.lastPlayed === 'string'
     ? source.lastPlayed
     : (typeof source.lastLaunch === 'string' ? source.lastLaunch : timestamp);
-  return {
+  const profile = {
     id: typeof source.id === 'string' && source.id.length > 0 ? source.id : id,
     version: SAVE_SCHEMA_VERSION,
     totalXp: totalExperience,
@@ -196,8 +203,9 @@ export function validateProfile(input, id = DEFAULT_PROFILE_ID) {
       totalPlayTime: finite(source.stats?.totalPlayTime ?? source.stats?.playTimeSeconds),
     },
     progression: {
+      ...record(source.progression),
       level,
-      totalExperience,
+      totalExperience, bestScore,
       unlockedWeapons: unlockedWeapons.length
         ? unlockedWeapons
         : [...defaults.progression.unlockedWeapons],
@@ -210,12 +218,16 @@ export function validateProfile(input, id = DEFAULT_PROFILE_ID) {
     createdAt: typeof source.createdAt === 'string' ? source.createdAt : timestamp,
     updatedAt: typeof source.updatedAt === 'string' ? source.updatedAt : timestamp,
   };
+  // New progression fields are additive in schema 3: older saves need no
+  // destructive migration, and unknown legacy progression metadata stays intact.
+  Object.assign(profile.progression, normalizeProgressionDetails(profile));
+  return profile;
 }
 
 const merge = (base, patch) => {
   const output = deepClone(base);
   for (const [key, value] of Object.entries(patch ?? {})) {
-    if (value === undefined) continue;
+    if (value === undefined || ['__proto__', 'constructor', 'prototype'].includes(key)) continue;
     if (value && typeof value === 'object' && !Array.isArray(value) && output[key] && typeof output[key] === 'object') {
       output[key] = merge(output[key], value);
     } else {
@@ -224,6 +236,10 @@ const merge = (base, patch) => {
   }
   return output;
 };
+
+// Serialize shared-storage writes in this runtime. In secure browser contexts
+// Web Locks additionally coordinate different tabs of the same origin.
+const sharedMutationTails = new WeakMap();
 
 export class SaveManager {
   #db = null;
@@ -293,6 +309,10 @@ export class SaveManager {
   }
 
   async load(id = DEFAULT_PROFILE_ID) {
+    return this.#enqueueMutation(() => this.#loadInternal(id));
+  }
+
+  async #loadInternal(id) {
     await this.init();
     let raw = null;
     try {
@@ -305,7 +325,7 @@ export class SaveManager {
     if (raw === null || raw === undefined) {
       const profile = createDefaultProfile(id);
       this.currentProfile = profile;
-      await this.save(profile, id);
+      await this.#saveInternal(profile, id);
       this.eventBus.emit('save:loaded', { profile: deepClone(profile), created: true });
       return deepClone(profile);
     }
@@ -317,14 +337,14 @@ export class SaveManager {
       profile.lastLaunch = nowIso();
       profile.lastPlayed = profile.lastLaunch;
       this.currentProfile = profile;
-      await this.save(profile, id);
+      await this.#saveInternal(profile, id);
       this.eventBus.emit('save:loaded', { profile: deepClone(profile), migrated: originalVersion !== SAVE_SCHEMA_VERSION });
       return deepClone(profile);
     } catch (error) {
       await this.#backup(raw, id, error.message);
       const profile = createDefaultProfile(id);
       this.currentProfile = profile;
-      await this.save(profile, id);
+      await this.#saveInternal(profile, id);
       this.eventBus.emit('save:recovered', { error, profile: deepClone(profile) });
       return deepClone(profile);
     }
@@ -335,6 +355,10 @@ export class SaveManager {
   }
 
   async save(profile = this.currentProfile, id = profile?.id ?? DEFAULT_PROFILE_ID) {
+    return this.#enqueueMutation(() => this.#saveInternal(profile, id));
+  }
+
+  async #saveInternal(profile, id) {
     await this.init();
     const validated = validateProfile(profile ?? createDefaultProfile(id), id);
     validated.id = id;
@@ -359,8 +383,7 @@ export class SaveManager {
   }
 
   async saveProfile(profile, id = profile?.id ?? DEFAULT_PROFILE_ID) {
-    await this.save(profile, id);
-    return deepClone(this.currentProfile);
+    return this.save(profile, id);
   }
 
   async update(patchOrMutator, id = DEFAULT_PROFILE_ID) {
@@ -377,7 +400,7 @@ export class SaveManager {
 
   async updateProfile(patchOrMutator, id = DEFAULT_PROFILE_ID) {
     return this.#enqueueMutation(async () => {
-      const current = this.currentProfile?.id === id ? deepClone(this.currentProfile) : await this.load(id);
+      const current = await this.#latestForMutation(id);
       const before = deepClone(current);
       let draft;
       if (typeof patchOrMutator === 'function') {
@@ -389,47 +412,66 @@ export class SaveManager {
         throw new TypeError('Profile update requires an object or mutator function');
       }
       this.#synchronizeAliases(draft, before, patchOrMutator);
-      await this.save(draft, id);
+      await this.#saveInternal(draft, id);
       return this.getProfile();
     });
   }
 
   async reset(id = DEFAULT_PROFILE_ID) {
     return this.#enqueueMutation(async () => {
-      const current = this.currentProfile?.id === id ? this.currentProfile : await this.load(id);
+      const current = await this.#latestForMutation(id);
       await this.#backup(current, id, 'manual-reset');
       const profile = createDefaultProfile(id);
-      await this.save(profile, id);
+      await this.#saveInternal(profile, id);
       this.eventBus.emit('save:reset', { profile: deepClone(profile) });
       return deepClone(profile);
     });
   }
 
   async recordRun(result = {}, id = DEFAULT_PROFILE_ID) {
-    return this.update((profile) => {
-      const score = integer(result.score);
-      const experience = integer(result.experience ?? score * 0.02);
-      profile.stats.runs += 1;
-      profile.stats.wins += result.victory === true ? 1 : 0;
-      profile.stats.victories = profile.stats.wins;
-      profile.stats.defeats += result.victory === true ? 0 : 1;
-      profile.stats.kills += integer(result.kills);
-      profile.stats.deaths += integer(result.deaths);
-      profile.stats.totalScore += score;
-      profile.stats.bestScore = Math.max(profile.stats.bestScore, score);
-      profile.stats.playTimeSeconds += finite(result.playTimeSeconds);
-      profile.stats.totalPlayTime = profile.stats.playTimeSeconds;
-      profile.progression.totalExperience += experience;
-      profile.progression.level = levelFromExperience(profile.progression.totalExperience);
-      for (const achievement of achievements(result.achievements)) {
-        const id = typeof achievement === 'string' ? achievement : achievement.id;
-        const known = profile.progression.achievements.some((entry) => (typeof entry === 'string' ? entry : entry.id) === id);
-        if (!known) profile.progression.achievements.push(achievement);
-      }
-      profile.bestScore = profile.stats.bestScore;
-      profile.totalXp = profile.progression.totalExperience;
-      profile.level = profile.progression.level;
-      profile.achievements = [...profile.progression.achievements];
+    // Legacy callers receive the profile, as before. Mode-aware callers can
+    // use recordModeResult for the additional acceptance / record metadata.
+    const progress = await this.recordModeResult({ mode: result.mode }, {
+      ...result, xp: result.experience ?? result.xp ?? integer(integer(result.score) * 0.02),
+    }, id);
+    return progress.profile;
+  }
+
+  async recordModeResult(modeInfo = {}, stats = {}, id = DEFAULT_PROFILE_ID) {
+    if (modeInfo.recordEligible === false || stats.recordEligible === false || normalizeRunMode(modeInfo.mode ?? stats.mode) === 'practice') {
+      const current = this.currentProfile?.id === id ? this.getProfile() : createDefaultProfile(id);
+      return applyRunProgression(current, stats, { modeInfo });
+    }
+    let progress;
+    const profile = await this.updateProfile((current) => {
+      progress = applyRunProgression(current, stats, { modeInfo });
+      return progress.profile;
+    }, id);
+    const result = { ...progress, profile };
+    for (const achievement of result.unlocked) this.eventBus.emit('achievement:unlocked', achievement);
+    this.eventBus.emit('progression:updated', result);
+    return result;
+  }
+
+  async selectCosmetic(kind, cosmeticId, id = DEFAULT_PROFILE_ID) {
+    return this.updateProfile((profile) => {
+      const choice = getCosmeticCatalog(profile).find((item) => item.kind === kind && item.id === cosmeticId);
+      if (!choice?.unlocked) throw new RangeError('Косметический элемент недоступен.');
+      profile.progression.loadout = { ...profile.progression.loadout, [kind]: cosmeticId };
+      return profile;
+    }, id);
+  }
+
+  async selectMastery(masteryId, selected = true, id = DEFAULT_PROFILE_ID) {
+    return this.updateProfile((profile) => {
+      const choice = getMasteryCatalog(profile).find((item) => item.id === masteryId);
+      if (!choice?.unlocked) throw new RangeError('Знак мастерства недоступен.');
+      const current = new Set(profile.progression.mastery.selected);
+      if (selected === true) {
+        if (!current.has(masteryId) && current.size >= PROGRESSION_CONFIG.masterySelectionLimit) throw new RangeError('Можно выбрать не более трёх знаков.');
+        current.add(masteryId);
+      } else current.delete(masteryId);
+      profile.progression.mastery.selected = [...current];
       return profile;
     }, id);
   }
@@ -443,7 +485,7 @@ export class SaveManager {
       const parsed = typeof serialized === 'string' ? JSON.parse(serialized) : serialized;
       const profile = validateProfile(parsed, id);
       profile.id = id;
-      await this.save(profile, id);
+      await this.#saveInternal(profile, id);
       return deepClone(this.currentProfile);
     });
   }
@@ -455,9 +497,38 @@ export class SaveManager {
   }
 
   #enqueueMutation(work) {
-    const operation = this.#writeTail.then(work);
+    const operation = this.#writeTail.then(() => this.#sharedMutation(work));
     this.#writeTail = operation.catch(() => {});
     return operation;
+  }
+
+  #sharedMutation(work) {
+    const lockName = `vector-null:profile:${this.databaseName}:${this.storagePrefix}`;
+    const locks = this.#globalValue('navigator')?.locks;
+    if (typeof locks?.request === 'function') return locks.request(lockName, { mode: 'exclusive' }, work);
+    const storage = this.indexedDB ?? this.storage;
+    if (!storage || !['object', 'function'].includes(typeof storage)) return work();
+    let tails = sharedMutationTails.get(storage);
+    if (!tails) { tails = new Map(); sharedMutationTails.set(storage, tails); }
+    const operation = (tails.get(lockName) ?? Promise.resolve()).then(work);
+    const tail = operation.catch(() => {});
+    tails.set(lockName, tail);
+    void tail.then(() => { if (tails.get(lockName) === tail) tails.delete(lockName); });
+    return operation;
+  }
+
+  async #latestForMutation(id) {
+    await this.init();
+    // Prefer unsaved in-memory data after a quota failure, rather than
+    // silently replacing it with an older persistent mirror.
+    if (this.lastPersisted === false && this.currentProfile?.id === id) return deepClone(this.currentProfile);
+    try {
+      const raw = this.mode === 'indexeddb' ? await this.#idbGet('profiles', id) : this.#fallbackGet(id);
+      if (raw != null) return validateProfile(typeof raw === 'string' ? JSON.parse(raw) : raw, id);
+    } catch (error) {
+      this.eventBus.emit('save:error', { operation: 'refresh-before-write', error });
+    }
+    return this.#loadInternal(id);
   }
 
   async #idbGet(storeName, key) {
