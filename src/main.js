@@ -16,9 +16,11 @@ game.boot().catch((error) => {
     <main class="fatal-error">
       <p class="eyebrow">КРИТИЧЕСКАЯ ОШИБКА</p>
       <h1>Нулевая решётка не отвечает</h1>
-      <p>${String(error?.message ?? error)}</p>
-      <button type="button" onclick="location.reload()">Повторить загрузку</button>
+      <p data-error-detail></p>
+      <button type="button">Повторить загрузку</button>
     </main>`;
+  uiRoot.querySelector('[data-error-detail]').textContent = String(error?.message ?? error);
+  uiRoot.querySelector('button').addEventListener('click', () => location.reload());
 });
 
 window.addEventListener('beforeunload', () => game.dispose(), { once: true });

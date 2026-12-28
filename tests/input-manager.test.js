@@ -145,3 +145,25 @@ test('mousedown outside the canvas does not report element activation', () => {
   assert.equal(activationCount, 0);
   input.dispose();
 });
+
+test('typing in workshop and focused controls does not activate game bindings', () => {
+  const environment = createEnvironment();
+  const eventBus = new EventBus();
+  const input = new InputManager({ ...environment, element: environment.canvas, eventBus });
+  const control = { nodeType: 1, closest: () => ({}) };
+  const typed = environment.document.dispatch('keydown', { target: control, code: 'Digit1' });
+  assert.equal(typed.defaultPrevented, false);
+  assert.equal(input.isDown('weapon1'), false);
+  const consumed = environment.document.dispatch('keydown', { target: environment.canvas, code: 'Escape', defaultPrevented: true });
+  assert.equal(consumed.defaultPrevented, true);
+  assert.equal(input.isDown('pause'), false);
+  environment.document.dispatch('keydown', { target: environment.canvas, code: 'KeyW' });
+  assert.equal(input.isDown('forward'), true);
+  environment.document.dispatch('keyup', { target: control, code: 'KeyW' });
+  assert.equal(input.isDown('forward'), false);
+  environment.document.dispatch('keydown', { target: environment.canvas, code: 'KeyW' });
+  environment.document.hidden = true;
+  environment.document.dispatch('visibilitychange');
+  assert.equal(input.isDown('forward'), false);
+  input.dispose();
+});

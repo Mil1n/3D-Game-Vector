@@ -65,6 +65,7 @@ export class SceneManager {
     this._frameAccumulator = 0;
     this._frameSamples = 0;
     this._resizeObserver = null;
+    this._resizeInitialized = false;
 
     this.stats = {
       fps: 0,
@@ -186,10 +187,14 @@ export class SceneManager {
     );
     const ratio = clamp(deviceRatio || 1, 0.5, this.settings.maxPixelRatio);
 
-    this.renderer.setPixelRatio(ratio);
+    const sizeChanged = !this._resizeInitialized || this.stats.width !== nextWidth || this.stats.height !== nextHeight;
+    const ratioChanged = !this._resizeInitialized || this.stats.pixelRatio !== ratio;
+    if (!sizeChanged && !ratioChanged) return this.stats;
+    if (ratioChanged) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(nextWidth, nextHeight, false);
     this.camera.aspect = nextWidth / nextHeight;
     this.camera.updateProjectionMatrix();
+    this._resizeInitialized = true;
 
     Object.assign(this.stats, {
       width: nextWidth,
@@ -220,12 +225,19 @@ export class SceneManager {
     Object.assign(this.settings, partial);
 
     this.renderer.toneMappingExposure = clamp(Number(this.settings.exposure) || 1, 0.25, 2.5);
-    this.renderer.shadowMap.enabled = Boolean(this.settings.shadows);
-    this.lights.key.castShadow = Boolean(this.settings.shadows);
+    const shadowEnabled = Boolean(this.settings.shadows);
+    const shadowsChanged = this.renderer.shadowMap.enabled !== shadowEnabled;
+    this.renderer.shadowMap.enabled = shadowEnabled;
+    this.lights.key.castShadow = shadowEnabled;
     const shadowSize = clamp(Number(this.settings.shadowMapSize) || 1024, 256, 2048);
-    this.lights.key.shadow.mapSize.set(shadowSize, shadowSize);
-    this.lights.key.shadow.map?.dispose();
-    this.lights.key.shadow.map = null;
+    const shadow = this.lights.key.shadow;
+    const mapSizeChanged = shadow.mapSize.x !== shadowSize || shadow.mapSize.y !== shadowSize;
+    if (mapSizeChanged) shadow.mapSize.set(shadowSize, shadowSize);
+    // Audio/UI/other sliders must not allocate a new GPU shadow map.
+    if (mapSizeChanged || (shadowsChanged && !shadowEnabled)) {
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
 
     this.camera.fov = clamp(Number(this.settings.fov) || DEFAULT_SETTINGS.fov, 55, 110);
     this.camera.near = Math.max(0.01, Number(this.settings.near) || DEFAULT_SETTINGS.near);
@@ -251,7 +263,7 @@ export class SceneManager {
     return this.applySettings(partial);
   }
 
-  render(deltaSeconds = 0) {
+  render(deltaSeconds = 0, elapsedSeconds = deltaSeconds) {
     if (this._disposed) return this.stats;
     const dt = clamp(Number(deltaSeconds) || 0, 0, 0.25);
     this._elapsed += dt;
@@ -263,7 +275,7 @@ export class SceneManager {
     const started = typeof performance !== 'undefined' ? performance.now() : 0;
     this.renderer.render(this.scene, this.camera);
     const elapsedMs = typeof performance !== 'undefined' ? performance.now() - started : 0;
-    this._frameAccumulator += dt;
+    this._frameAccumulator += Math.max(0, Number(elapsedSeconds) || 0);
     this._frameSamples += 1;
     if (this._frameAccumulator >= 0.5) {
       this.stats.fps = this._frameAccumulator > 0

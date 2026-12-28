@@ -225,7 +225,7 @@ export class UIManager {
       <div class="menu-atmosphere" aria-hidden="true"><span></span><span></span><span></span></div>
       <header class="menu-topbar"><div class="system-status"><i></i><span>КОМПЛЕКС НА СВЯЗИ</span><b>07-A</b></div><button class="icon-button" type="button" data-action="fullscreen" aria-label="Полноэкранный режим" title="Полный экран">⛶</button></header>
       <section class="menu-hero"><p class="eyebrow">ЭКСПЕРИМЕНТАЛЬНЫЙ ПРОТОКОЛ // V.07</p><h1 id="main-menu-title" class="game-logo"><span>VECTOR</span><em>//</em><strong>NULL</strong></h1>
-        <p class="hero-copy">Полигон меняет свою геометрию. Завершите протокол и выйдите из Нулевой решётки.</p>
+        <p class="hero-copy">Полигон меняет свою геометрию. Завершите протокол и выйдите из Нулевой решётки.</p><p class="desktop-input-notice">FPS рассчитан на клавиатуру и мышь. На сенсорном экране доступна мастерская трасс.</p>
         <nav class="primary-actions" aria-label="Главное меню">
           <button class="action-button action-button--primary" type="button" data-action="start" autofocus><span class="action-index">01</span><span><b>Начать забег</b><small>Стабилизировать 3 узла и эвакуироваться</small></span><i>НАЧАТЬ СЕАНС</i></button>
           <button class="action-button" type="button" data-action="tutorial"><span class="action-index">02</span><span><b>${tutorialCompleted ? 'Повторить обучение' : 'Продолжить обучение'}</b><small>Короткий интерактивный протокол</small></span><i>WASD</i></button>
@@ -240,7 +240,7 @@ export class UIManager {
           <button type="button" data-action="track-workshop"><span>Мастерская трасс</span><small>Своя логическая трасса без боя</small></button>
         </nav>
       </section>
-      <aside class="profile-card" aria-label="Профиль оператора"><div class="profile-card__header"><span>ОПЕРАТОР</span><b>VN-${escapeHTML(String(this.profile?.id ?? '071').slice(-3).toUpperCase())}</b></div><div class="level-orbit"><span>${formatInteger(progression.level ?? 1)}</span><small>УРОВЕНЬ</small></div><dl class="profile-metrics"><div><dt>Успешных операций</dt><dd>${formatInteger(stats.wins)}</dd></div><div><dt>Лучший счёт</dt><dd>${formatInteger(stats.bestScore)}</dd></div></dl><div class="profile-signal"><i></i><span>Профиль синхронизирован</span></div></aside>
+      <aside class="profile-card" aria-label="Профиль оператора"><div class="profile-card__header"><span>ОПЕРАТОР</span><b>VN-${escapeHTML(String(this.profile?.id ?? '071').slice(-3).toUpperCase())}</b></div><div class="level-orbit"><span>${formatInteger(progression.level ?? 1)}</span><small>УРОВЕНЬ</small></div><dl class="profile-metrics"><div><dt>Успешных операций</dt><dd>${formatInteger(stats.wins)}</dd></div><div><dt>Лучший счёт</dt><dd>${formatInteger(stats.bestScore)}</dd></div></dl><div class="profile-signal"><i></i><span>Локальный профиль</span></div></aside>
       <footer class="menu-footer"><span>СЕАНС 07 // ПОЛИГОН НЕСТАБИЛЕН</span><span>Выбор: <b data-map-selection>${escapeHTML(selectedMap.label)}</b> // <b data-difficulty-selection>${escapeHTML(DIFFICULTIES[this.difficulty]?.[0] ?? DIFFICULTIES.normal[0])}</b></span></footer>
     </main>`, 'main-menu');
 
@@ -623,7 +623,7 @@ export class UIManager {
       const label=i===START?'С':i===FINISH?'Ф':r?.position===i?'●':v===1?'■':v===2?(r?.marked.includes(i)?'✓':'◆'):'·';
       return `<button class="track-cell" type="button" data-action="track-cell" data-value="${i}" data-block="${v}" aria-label="Клетка ${i+1}: ${i===START?'старт':i===FINISH?'финиш':v===1?'стена':v===2?'точка':'проход'}" ${r||i===START||i===FINISH?'disabled':''}>${label}</button>`;
     }).join('');
-    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true"><article class="archive-panel"><header class="settings-header"><div><p class="eyebrow">TRACK // WORKSHOP</p><h1>Мастерская трасс</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><p>Отдельная логическая трасса 12×8. Нажатие циклически меняет проход, стену и контрольную точку. Пройдите все точки и дойдите до финиша. Без боя, XP и изменения профиля.</p><div tabindex="0" id="track-grid" class="track-grid">${grid}</div><p role="status">${escapeHTML(this.trackMessage||'')} · ${r?'Шаги '+r.steps+' · точки '+r.marked.length+'/'+audit.checkpoints:(audit.ok?'Маршрут доступен':'Маршрут не связан')+' · '+audit.checkpoints+' точек'}</p><div class="track-controls">${r?'<button data-action="track-move" data-value="up">↑</button><button data-action="track-move" data-value="left">←</button><button data-action="track-move" data-value="down">↓</button><button data-action="track-move" data-value="right">→</button><button data-action="track-edit">Вернуться к редактору</button>':'<button data-action="track-start">Проверить трассу</button><button data-action="track-template">Шаблон</button><button data-action="track-clear">Очистить</button><button data-action="track-save">Сохранить</button>'}</div>${r?'':'<label>Код для обмена<textarea id="track-code" rows="3" maxlength="125">${escapeHTML(encodeTrack(this.track))}</textarea></label><button data-action="track-import">Загрузить код</button>'}</div><footer class="settings-footer"><button data-action="back">Назад</button></footer></article></section>`,'track');
+    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true"><article class="archive-panel"><header class="settings-header"><div><p class="eyebrow">TRACK // WORKSHOP</p><h1>Мастерская трасс</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><p>Отдельная логическая трасса 12×8. Нажатие циклически меняет проход, стену и контрольную точку. Пройдите все точки и дойдите до финиша. Без боя, XP и изменения профиля.</p><div tabindex="0" id="track-grid" class="track-grid" ${r?'data-initial-focus':''}>${grid}</div><p role="status">${escapeHTML(this.trackMessage||'')} · ${r?'Шаги '+r.steps+' · точки '+r.marked.length+'/'+audit.checkpoints:(audit.ok?'Маршрут доступен':'Маршрут не связан')+' · '+audit.checkpoints+' точек'}</p><div class="track-controls">${r?'<button data-action="track-move" data-value="up">↑</button><button data-action="track-move" data-value="left">←</button><button data-action="track-move" data-value="down">↓</button><button data-action="track-move" data-value="right">→</button><button data-action="track-edit">Вернуться к редактору</button>':'<button data-action="track-start">Проверить трассу</button><button data-action="track-template">Шаблон</button><button data-action="track-clear">Очистить</button><button data-action="track-save">Сохранить</button>'}</div>${r?'':'<label>Код для обмена<textarea id="track-code" rows="3" maxlength="125">${escapeHTML(encodeTrack(this.track))}</textarea></label><button data-action="track-import">Загрузить код</button>'}</div><footer class="settings-footer"><button data-action="back">Назад</button></footer></article></section>`,'track');
     if(r)this.screen.querySelector('#track-grid')?.focus({preventScroll:true});
   }
   _trackAction(action,value){
@@ -654,7 +654,7 @@ export class UIManager {
   _settingsTabMarkup(tab) {
     const value = (path) => getPath(this.settings, path, getPath(DEFAULT_SETTINGS, path));
     if (tab === 'graphics') {
-      return `${this._settingsHeader('VIDEO // RENDER', 'Графика', 'Профиль качества влияет на нагрузку видеокарты. Изменения применяются без перезапуска.')}
+      return `${this._settingsHeader('VIDEO // RENDER', 'Графика', 'Профили меняют реальные параметры рендера. Сглаживание применяется после перезагрузки страницы.')}
         <div class="settings-groups"><section class="settings-group"><h3>Рендер</h3>
           ${this._selectSetting('graphics.quality', 'Общее качество', 'Баланс детализации и стабильности кадров.', value('graphics.quality'), [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']])}
           ${this._rangeSetting('graphics.exposure', 'Яркость сцены', 'Экспозиция трёхмерного мира без изменения HUD.', value('graphics.exposure'), 0.7, 1.6, 0.05, 'decimal')}
@@ -663,9 +663,8 @@ export class UIManager {
           ${this._selectSetting('graphics.fpsLimit', 'Ограничение FPS', 'Стабилизирует нагрузку и энергопотребление.', String(value('graphics.fpsLimit')), [['0', 'Без ограничения'], ['30', '30 FPS'], ['60', '60 FPS'], ['90', '90 FPS'], ['120', '120 FPS'], ['144', '144 FPS']])}
         </section><section class="settings-group"><h3>Эффекты</h3>
           ${this._toggleSetting('graphics.shadows', 'Тени', 'Динамические тени объектов и противников.', value('graphics.shadows'))}
-          ${this._selectSetting('graphics.shadowQuality', 'Качество теней', 'Разрешение карты теней.', value('graphics.shadowQuality'), [['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']])}
-          ${this._toggleSetting('graphics.antialias', 'Сглаживание', 'Лёгкое сглаживание контуров.', value('graphics.antialias'))}
-          ${this._toggleSetting('graphics.bloom', 'Bloom', 'Мягкое свечение энергетических объектов.', value('graphics.bloom'))}
+          ${this._selectSetting('graphics.shadowQuality', 'Качество теней', 'Разрешение карты теней.', value('graphics.shadowQuality'), [['off', 'Выкл'], ['low', 'Низкое'], ['medium', 'Среднее'], ['high', 'Высокое']])}
+          ${this._toggleSetting('graphics.antialias', 'Сглаживание', 'Применяется после перезагрузки страницы.', value('graphics.antialias'))}
           ${this._selectSetting('graphics.particles', 'Частицы', 'Плотность искр, взрывов и аномалий.', value('graphics.particles'), [['low', 'Мало'], ['medium', 'Средне'], ['high', 'Много']])}
         </section><section class="settings-group"><h3>Обзор</h3>
           ${this._rangeSetting('gameplay.fov', 'Угол зрения', 'Основное FOV камеры.', value('gameplay.fov'), 65, 105, 1, 'degrees')}
@@ -929,25 +928,42 @@ export class UIManager {
       const label = input.closest('.toggle')?.querySelector('em');
       if (label) label.textContent = value ? 'ВКЛ' : 'ВЫКЛ';
     }
-    this._applySetting(input.dataset.setting, value);
+    const path = input.dataset.setting;
+    const updated = this._applySetting(path, value);
+    if (['graphics.quality', 'graphics.shadows', 'graphics.shadowQuality'].includes(path)) {
+      Promise.resolve(updated).then(() => {
+        if (this.activeView !== 'settings' || this.settingsTab !== 'graphics') return;
+        const scroll = this.screen.querySelector('[data-settings-content]')?.scrollTop ?? 0;
+        this._readSettings();
+        this._renderSettings();
+        const content = this.screen.querySelector('[data-settings-content]');
+        if (content) content.scrollTop = scroll;
+        const field = content?.querySelector(`[data-setting="${path}"]`);
+        field?.setAttribute('data-initial-focus','');
+      });
+    }
   }
 
   _onRootKeydown(event) {
     if(this.activeView==='track'&&this.trackRun&&!event.target.matches('input,textarea,select')){
       const direction={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[event.key];
-      if(direction){event.preventDefault();this._trackAction('track-move',direction);return;}
+      if(direction){event.preventDefault();event.stopPropagation();this._trackAction('track-move',direction);return;}
     }
     if (event.repeat) return;
     if (this.activeView === 'upgrade' && ['1', '2', '3'].includes(event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
       this.screen.querySelectorAll('[data-action="select-upgrade"]')[Number(event.key) - 1]?.click();
       return;
     }
     if (event.key !== 'Escape' || this.bindingCapture) return;
     if (['settings', 'statistics', 'achievements', 'controls', 'track'].includes(this.activeView)) {
       event.preventDefault();
+      event.stopPropagation();
       this._returnFromSubview();
     } else if (this.activeView === 'pause') {
       event.preventDefault();
+      event.stopPropagation();
       this._emit('ui:resume');
     }
   }
@@ -980,6 +996,7 @@ export class UIManager {
     this._cancelBindingCapture();
     button.classList.add('is-listening');
     const label = button.querySelector('span');
+    const originalLabel = label?.textContent;
     if (label) label.textContent = 'Нажмите клавишу…';
     const onKey = (event) => {
       event.preventDefault();
@@ -988,7 +1005,7 @@ export class UIManager {
       this._cancelBindingCapture();
       this._renderSettings();
     };
-    this.bindingCapture = { button, onKey };
+    this.bindingCapture = { button, onKey, label, originalLabel };
     window.addEventListener('keydown', onKey, { capture: true, once: true });
   }
 
@@ -996,6 +1013,7 @@ export class UIManager {
     if (!this.bindingCapture) return;
     window.removeEventListener('keydown', this.bindingCapture.onKey, { capture: true });
     this.bindingCapture.button?.classList.remove('is-listening');
+    if (this.bindingCapture.label) this.bindingCapture.label.textContent = this.bindingCapture.originalLabel;
     this.bindingCapture = null;
   }
 
@@ -1099,6 +1117,8 @@ export class UIManager {
   }
 
   _showScreen(markup, view) {
+    this._cancelBindingCapture();
+    const revision = this.screenRevision = (this.screenRevision ?? 0) + 1;
     this._setInputActivationDisplayed(false);
     this.screen.innerHTML = markup;
     this.screen.hidden = false;
@@ -1106,8 +1126,10 @@ export class UIManager {
     this.root.dataset.view = view;
     this.activeView = view;
     requestAnimationFrame(() => {
+      if (revision !== this.screenRevision || this.activeView !== view || this.screen?.hidden) return;
       this.screen?.classList.add('is-active');
-      this.screen?.querySelector('[autofocus], button:not([disabled]), [tabindex="0"]')?.focus({ preventScroll: true });
+      const focus = this.screen?.querySelector('[data-initial-focus]') ?? this.screen?.querySelector('[autofocus]') ?? this.screen?.querySelector('button:not([disabled]), [tabindex="0"]');
+      focus?.focus({ preventScroll: true });
     });
   }
 

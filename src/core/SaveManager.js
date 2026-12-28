@@ -229,6 +229,7 @@ export class SaveManager {
   #db = null;
   #openPromise = null;
   #memory = new Map();
+  #writeTail = Promise.resolve();
 
   constructor(options = {}) {
     if (options && typeof options.emit === 'function') options = { eventBus: options };
@@ -375,29 +376,33 @@ export class SaveManager {
   }
 
   async updateProfile(patchOrMutator, id = DEFAULT_PROFILE_ID) {
-    const current = this.currentProfile?.id === id ? deepClone(this.currentProfile) : await this.load(id);
-    const before = deepClone(current);
-    let draft;
-    if (typeof patchOrMutator === 'function') {
-      const possible = await patchOrMutator(current);
-      draft = possible === undefined ? current : possible;
-    } else if (patchOrMutator && typeof patchOrMutator === 'object') {
-      draft = merge(current, patchOrMutator);
-    } else {
-      throw new TypeError('Profile update requires an object or mutator function');
-    }
-    this.#synchronizeAliases(draft, before, patchOrMutator);
-    await this.save(draft, id);
-    return this.getProfile();
+    return this.#enqueueMutation(async () => {
+      const current = this.currentProfile?.id === id ? deepClone(this.currentProfile) : await this.load(id);
+      const before = deepClone(current);
+      let draft;
+      if (typeof patchOrMutator === 'function') {
+        const possible = await patchOrMutator(current);
+        draft = possible === undefined ? current : possible;
+      } else if (patchOrMutator && typeof patchOrMutator === 'object') {
+        draft = merge(current, patchOrMutator);
+      } else {
+        throw new TypeError('Profile update requires an object or mutator function');
+      }
+      this.#synchronizeAliases(draft, before, patchOrMutator);
+      await this.save(draft, id);
+      return this.getProfile();
+    });
   }
 
   async reset(id = DEFAULT_PROFILE_ID) {
-    const current = this.currentProfile?.id === id ? this.currentProfile : await this.load(id);
-    await this.#backup(current, id, 'manual-reset');
-    const profile = createDefaultProfile(id);
-    await this.save(profile, id);
-    this.eventBus.emit('save:reset', { profile: deepClone(profile) });
-    return deepClone(profile);
+    return this.#enqueueMutation(async () => {
+      const current = this.currentProfile?.id === id ? this.currentProfile : await this.load(id);
+      await this.#backup(current, id, 'manual-reset');
+      const profile = createDefaultProfile(id);
+      await this.save(profile, id);
+      this.eventBus.emit('save:reset', { profile: deepClone(profile) });
+      return deepClone(profile);
+    });
   }
 
   async recordRun(result = {}, id = DEFAULT_PROFILE_ID) {
@@ -434,17 +439,25 @@ export class SaveManager {
   }
 
   async importProfile(serialized, id = DEFAULT_PROFILE_ID) {
-    const parsed = typeof serialized === 'string' ? JSON.parse(serialized) : serialized;
-    const profile = validateProfile(parsed, id);
-    profile.id = id;
-    await this.save(profile, id);
-    return deepClone(this.currentProfile);
+    return this.#enqueueMutation(async () => {
+      const parsed = typeof serialized === 'string' ? JSON.parse(serialized) : serialized;
+      const profile = validateProfile(parsed, id);
+      profile.id = id;
+      await this.save(profile, id);
+      return deepClone(this.currentProfile);
+    });
   }
 
   dispose() {
     this.#db?.close();
     this.#db = null;
     this.#openPromise = null;
+  }
+
+  #enqueueMutation(work) {
+    const operation = this.#writeTail.then(work);
+    this.#writeTail = operation.catch(() => {});
+    return operation;
   }
 
   async #idbGet(storeName, key) {

@@ -1,3 +1,4 @@
+import { FramePacer, adaptiveFpsThreshold } from './FramePacer.js';
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { EventBus } from './EventBus.js';
@@ -161,6 +162,7 @@ export class Game {
     this.disposed = false;
     this.raf = 0;
     this.lastTimestamp = 0;
+    this.framePacer = new FramePacer();
     this.physicsAccumulator = 0;
     this.timeScale = 1;
     this.lowFpsTime = 0;
@@ -341,6 +343,7 @@ export class Game {
       else this.applySettings(this.settings.getSettings(), path, value);
     });
     on('ui:reset-save', async () => {
+      window.clearTimeout(this.profileSaveTimer);
       const profile = await this.save.reset();
       this.ui.profile = profile;
       this.ui.showMainMenu(this.decorateProfile(profile));
@@ -369,7 +372,7 @@ export class Game {
       this.ui.hideInputActivation?.();
     });
     on('input:pointer-lock-error', () => {
-      if (this.pointerLockWarningShown || !PLAYING_STATES.has(this.state.state)) return;
+      if (this.pointerLockWarningShown || this.input.isPointerLocked || !PLAYING_STATES.has(this.state.state)) return;
       this.pointerLockWarningShown = true;
       this.ui.showToast({
         type: 'warning',
@@ -657,6 +660,7 @@ export class Game {
     this.hitStop?.reset();
     this.adaptiveQualityReduced = false;
     this.lowFpsTime = 0;
+    if (this.effects) this.effects.quality = this.settings.get('graphics.particles', 'medium');
     this.gameplayInput.reset();
     this.clearDebugVisuals();
     this.arena.reset();
@@ -708,6 +712,7 @@ export class Game {
 
   async resume() {
     if (!this.state.is(GAME_STATES.PAUSED)) return false;
+    this.input.clear();
     void this.audio.unlock();
     void this.input.requestPointerLock(this.canvas, { rawInput: this.settings.get('controls.rawInput', true) });
     const resumed = this.state.resume({ reason: 'ui' });
@@ -744,6 +749,7 @@ export class Game {
     if (!this.state.is(GAME_STATES.UPGRADE_SELECTION)) return false;
     const selected = this.director.selectUpgrade(id);
     if (!selected) return false;
+    this.input.clear();
     void this.audio.unlock();
     void this.input.requestPointerLock(this.canvas, { rawInput: this.settings.get('controls.rawInput', true) });
     this.state.transition(GAME_STATES.PLAYING, { reason: 'upgrade-selected', id });
@@ -785,6 +791,9 @@ export class Game {
 
   returnToMenu({ show = true } = {}) {
     this.resetSimulationTiming();
+    this.adaptiveQualityReduced = false;
+    this.lowFpsTime = 0;
+    if (this.effects) this.effects.quality = this.settings.get('graphics.particles', 'medium');
     if (this.director) this.director.running = false;
     this.weapons?.setEnabled(false);
     const overdriveWasActive = this.momentum?.endOverdrive?.('menu') === true;
@@ -855,6 +864,9 @@ export class Game {
   applySettings(settings = this.settings.getSettings()) {
     if (!settings) return;
     this.sceneManager?.applySettings(settings);
+    this.adaptiveQualityReduced = false;
+    this.lowFpsTime = 0;
+    if (this.effects && settings.graphics?.particles) this.effects.quality = settings.graphics.particles;
     this.cameraFov?.applySettings(settings, { immediate: true });
     this.cameraShake?.applySettings(settings);
     this.hitStop?.applySettings(settings);
@@ -889,8 +901,10 @@ export class Game {
     if (!this.running || this.disposed) return;
     this.raf = requestAnimationFrame(this._frame);
     const fpsLimit = Number(this.settings.get('graphics.fpsLimit', 0));
-    if (fpsLimit > 0 && timestamp - this.lastTimestamp < 1000 / fpsLimit - 0.35) return;
-    const realDelta = Math.min(MAX_FRAME_DELTA, Math.max(0, (timestamp - this.lastTimestamp) / 1000));
+    const pacer = this.framePacer ??= new FramePacer();
+    if (!pacer.shouldRender(timestamp, fpsLimit, this.lastTimestamp)) return;
+    const elapsedDelta = Math.max(0, (timestamp - this.lastTimestamp) / 1000);
+    const realDelta = Math.min(MAX_FRAME_DELTA, elapsedDelta);
     this.lastTimestamp = timestamp;
     const playing = PLAYING_STATES.has(this.state.state);
     const hitStopMultiplier = playing ? (this.hitStop?.update(realDelta) ?? 1) : 1;
@@ -907,7 +921,7 @@ export class Game {
       this.updateAudioListener();
       if (PLAYING_STATES.has(this.state.state)) this.cameraShake?.update(realDelta);
       this.updateDebug(realDelta);
-      const stats = this.sceneManager.render(realDelta);
+      const stats = this.sceneManager.render(realDelta, elapsedDelta);
       this.updateAdaptiveQuality(realDelta, stats.fps);
     } catch (error) {
       this.handleRuntimeError(error);
@@ -1058,7 +1072,7 @@ export class Game {
 
   updateAdaptiveQuality(dt, fps) {
     if (!PLAYING_STATES.has(this.state.state) || !Number.isFinite(fps) || fps <= 0) return;
-    this.lowFpsTime = fps < 42 ? this.lowFpsTime + dt : Math.max(0, this.lowFpsTime - dt * 0.5);
+    this.lowFpsTime = fps < adaptiveFpsThreshold(this.settings.get('graphics.fpsLimit', 0)) ? this.lowFpsTime + dt : Math.max(0, this.lowFpsTime - dt * 0.5);
     if (this.lowFpsTime > 8 && !this.adaptiveQualityReduced && this.settings.get('graphics.particles') !== 'low') {
       this.adaptiveQualityReduced = true;
       this.effects.quality = 'low';
@@ -1189,6 +1203,8 @@ export class Game {
     this.running = false;
     cancelAnimationFrame(this.raf);
     this.resetCameraPresentation?.();
+    this.input?.clear?.();
+    void this.input?.exitPointerLock?.();
     this.ui.showError({ title: 'Симуляция остановлена', detail: error.message, code: 'RUNTIME_FAILURE' });
   }
 

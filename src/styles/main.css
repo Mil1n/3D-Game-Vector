@@ -698,3 +698,31 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .quick-presets span { color:var(--muted); font-size:11px; }
 
 .track-grid { display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;max-width:680px;margin:12px auto; }.track-cell { min-width:0;aspect-ratio:1;border:1px solid var(--line);background:#17323a;color:#c5f6ef;font-size:clamp(10px,2vw,18px);padding:0; }.track-cell[data-block="1"]{background:#5b344e}.track-cell[data-block="2"]{background:#86634a}.track-cell:disabled{opacity:1}.track-controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.track-controls button,#track-code{padding:10px;color:inherit;background:#17323a;border:1px solid var(--line)}#track-code{display:block;width:100%;margin:8px 0;resize:vertical}
+
+/* Narrow and short game windows: menu panels stay in the document flow. */
+.desktop-input-notice { display:none; margin:0 0 16px; max-width:55ch; color:var(--cyan-soft); font-size:12px; line-height:1.55; }
+@media (pointer:coarse) { .desktop-input-notice { display:block; } }
+@media (max-width:820px) {
+  .menu-screen { display:flex; flex-direction:column; align-items:stretch; padding-bottom: max(24px,env(safe-area-inset-bottom)); overflow-x:hidden; overflow-y:auto; }
+  .menu-hero { position:relative; padding: 95px 24px 20px; flex:0 0 auto; min-width:0; }
+  .profile-card { position:relative; left:auto; right:auto; top:auto; bottom:auto; margin:0 24px 18px; width:auto; flex:0 0 auto; }
+  .game-logo { font-size:clamp(36px,12vw,76px); }
+  .secondary-actions button { min-height:52px; }
+}
+@media(max-width:600px){
+  .menu-hero { padding-inline:18px; }
+  .profile-card { margin-inline:18px; }
+  .game-logo { font-size:clamp(29px,11.3vw,61px); }
+  .map-options { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .map-option b { font-size:clamp(8px,2.4vw,12px); overflow-wrap:anywhere; }
+  .secondary-actions span {font-size:12px}.secondary-actions small {font-size:10px}
+  .secondary-actions button {padding:10px}
+}
+@media (min-width:821px) and (max-height:570px){
+  .menu-screen { overflow-y:auto; }
+  .menu-hero { position:relative; top:auto; translate:none; padding:80px 0 92px; }
+  .profile-card { top:90px; translate:none; }
+  .menu-footer { position:fixed; }
+}
+#track-code { user-select:text; -webkit-user-select:text; font-family:ui-monospace,monospace; overflow-wrap:anywhere; }
+textarea:focus-visible {outline:2px solid var(--cyan);outline-offset:3px}

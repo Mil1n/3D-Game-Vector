@@ -75,6 +75,13 @@ const deepFreeze = (value) => {
 
 export const DEFAULT_SETTINGS = deepFreeze(defaults);
 
+// The broad quality selector changes the real renderer controls while
+// preserving explicit FPS cap, brightness, audio, input and accessibility.
+export const GRAPHICS_QUALITY = deepFreeze({
+  low: { quality: 'low', resolutionScale: 0.75, shadows: false, shadowQuality: 'off', antialias: false, particles: 'low', maxPixelRatio: 1 },
+  medium: { quality: 'medium', resolutionScale: 1, shadows: true, shadowQuality: 'medium', antialias: true, particles: 'medium', maxPixelRatio: 1.5 },
+  high: { quality: 'high', resolutionScale: 1, shadows: true, shadowQuality: 'high', antialias: true, particles: 'high', maxPixelRatio: 1.5 },
+});
 export const CONFIG_PRESETS = deepFreeze({
   performance: { graphics: { quality: 'low', resolutionScale: 0.75, shadows: false, shadowQuality: 'off', antialias: false, bloom: false, particles: 'low', maxPixelRatio: 1, fpsLimit: 60 } },
   fidelity: { graphics: { quality: 'high', resolutionScale: 1, shadows: true, shadowQuality: 'high', antialias: true, bloom: true, particles: 'high', maxPixelRatio: 1.5, fpsLimit: 0 } },
@@ -110,7 +117,7 @@ export function validateSettings(source = {}) {
       quality: choice(source.graphics?.quality, ['low', 'medium', 'high'], d.graphics.quality),
       exposure: clamp(source.graphics?.exposure, 0.7, 1.6, d.graphics.exposure),
       resolutionScale: clamp(source.graphics?.resolutionScale, 0.5, 1.25, d.graphics.resolutionScale),
-      shadows: bool(source.graphics?.shadows, d.graphics.shadows),
+      shadows: source.graphics?.shadowQuality === 'off' ? false : bool(source.graphics?.shadows, d.graphics.shadows),
       shadowQuality: choice(source.graphics?.shadowQuality, ['off', 'low', 'medium', 'high'], d.graphics.shadowQuality),
       antialias: bool(source.graphics?.antialias, d.graphics.antialias),
       bloom: bool(source.graphics?.bloom, d.graphics.bloom),
@@ -227,6 +234,15 @@ export class SettingsManager {
     }
     const previous = this.get(path);
     target[keys.at(-1)] = value;
+    if (path === 'graphics.quality' && Object.hasOwn(GRAPHICS_QUALITY, value)) {
+      Object.assign(draft.graphics, GRAPHICS_QUALITY[value]);
+    }
+    if (path === 'graphics.shadowQuality' && ['off','low','medium','high'].includes(value)) {
+      draft.graphics.shadows = value !== 'off';
+    }
+    if (path === 'graphics.shadows' && value === true && draft.graphics.shadowQuality === 'off') {
+      draft.graphics.shadowQuality = 'medium';
+    }
     this.settings = validateSettings(draft);
     this.save();
     const validatedValue = this.get(path);

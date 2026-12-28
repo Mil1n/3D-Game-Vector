@@ -44,6 +44,7 @@ export class InputManager {
   #lastPointerY = 0;
   #lastLockAttemptAt = 0;
   #lastPointerLockOptions = {};
+  #pendingLockRequests = 0;
   #attached = false;
   #handlers;
 
@@ -73,8 +74,13 @@ export class InputManager {
       wheel: (event) => this.#onWheel(event),
       contextmenu: (event) => this.#onContextMenu(event),
       pointerlockchange: () => this.#onPointerLockChange(),
-      pointerlockerror: (event) => this.eventBus.emit('input:pointer-lock-error', event),
+      pointerlockerror: (event) => {
+        // The raw-input request can fail before the ordinary request succeeds.
+        // Promise-based requests report only their final failure.
+        if (!this.#pendingLockRequests && !this.isPointerLocked) this.eventBus.emit('input:pointer-lock-error', event);
+      },
       blur: () => this.#onBlur(),
+      visibilitychange: () => { if (this.document?.hidden) this.#onBlur(); },
     };
 
     if (options.autoAttach !== false) this.attach();
@@ -93,6 +99,7 @@ export class InputManager {
     this.document.addEventListener('contextmenu', this.#handlers.contextmenu);
     this.document.addEventListener('pointerlockchange', this.#handlers.pointerlockchange);
     this.document.addEventListener('pointerlockerror', this.#handlers.pointerlockerror);
+    this.document.addEventListener('visibilitychange', this.#handlers.visibilitychange);
     this.window?.addEventListener('blur', this.#handlers.blur);
     this.#attached = true;
     return true;
@@ -109,6 +116,7 @@ export class InputManager {
     this.document.removeEventListener('contextmenu', this.#handlers.contextmenu);
     this.document.removeEventListener('pointerlockchange', this.#handlers.pointerlockchange);
     this.document.removeEventListener('pointerlockerror', this.#handlers.pointerlockerror);
+    this.document.removeEventListener('visibilitychange', this.#handlers.visibilitychange);
     this.window?.removeEventListener('blur', this.#handlers.blur);
     this.#attached = false;
     this.clear();
@@ -131,6 +139,7 @@ export class InputManager {
     // Keep controls usable while permission is pending. A successful
     // pointerlockchange switches this off before any unlocked movement leaks in.
     this.#enableFallback('pending');
+    this.#pendingLockRequests += 1;
     try {
       const result = element.requestPointerLock({ unadjustedMovement: options.rawInput !== false });
       if (result?.then) await result;
@@ -142,9 +151,11 @@ export class InputManager {
         return true;
       } catch (error) {
         this.#enableFallback('rejected');
-        this.eventBus.emit('input:pointer-lock-error', error ?? firstError);
+        if (!this.isPointerLocked) this.eventBus.emit('input:pointer-lock-error', error ?? firstError);
         return false;
       }
+    } finally {
+      this.#pendingLockRequests -= 1;
     }
   }
 
@@ -316,7 +327,7 @@ export class InputManager {
 
   #onKeyDown(event) {
     const input = event.code || event.key;
-    if (!input) return;
+    if (!input || event.defaultPrevented || !this.#acceptsKeyboard(event)) return;
     if (!event.repeat && !this.#down.has(input)) this.#pressed.add(input);
     this.#down.add(input);
     if (this.preventDefaults && (this.isPointerLocked || this.#isBoundInput(input))) event.preventDefault();
@@ -326,7 +337,7 @@ export class InputManager {
     const input = event.code || event.key;
     if (!input) return;
     if (this.#down.delete(input)) this.#released.add(input);
-    if (this.preventDefaults && (this.isPointerLocked || this.#isBoundInput(input))) event.preventDefault();
+    if (!event.defaultPrevented && this.#acceptsKeyboard(event) && this.preventDefaults && (this.isPointerLocked || this.#isBoundInput(input))) event.preventDefault();
   }
 
   #onMouseDown(event) {
@@ -452,6 +463,15 @@ export class InputManager {
 
   #isBoundInput(input) {
     return Object.values(this.bindings).some((inputs) => inputs.includes(input));
+  }
+
+  #acceptsKeyboard(event) {
+    const target = event.target ?? this.document?.activeElement ?? this.element;
+    // Menu buttons, text fields, sliders and the debug console own their keys.
+    // Keyup always releases a tracked key, even if focus has moved to the UI.
+    if (target?.isContentEditable || target?.closest?.('input, textarea, select, button, [contenteditable], [role="textbox"]')) return false;
+    return this.isPointerLocked || this.#targetsElement(target)
+      || (target === this.document || target === this.document?.body) && this.document?.activeElement === this.element;
   }
 
   #targetsElement(target) {
