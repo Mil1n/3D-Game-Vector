@@ -40,26 +40,26 @@ function place(object, position = null, rotation = null, scale = null) {
 function makeMaterials(type, accentValue) {
   const accent = new THREE.Color(accentValue ?? FALLBACK_COLORS[type] ?? 0xff684d);
   const armorColors = {
-    trooper: 0xa2a9ae,
-    hunter: 0x4d386b,
-    warden: 0x5d4667,
+    trooper: 0x4f616b,
+    hunter: 0x372348,
+    warden: 0x483447,
   };
   const armorLightColors = {
-    trooper: 0xd7d3ba,
-    hunter: 0xafa0c9,
-    warden: 0xcaa7a8,
+    trooper: 0xbfc6bf,
+    hunter: 0x9b86b3,
+    warden: 0xaab3b6,
   };
   const armor = new THREE.MeshStandardMaterial({
     color: armorColors[type] ?? armorColors.trooper,
     emissive: accent,
-    emissiveIntensity: type === 'hunter' ? 0.24 : 0.16,
-    roughness: 0.38,
-    metalness: 0.34,
+    emissiveIntensity: 0.035,
+    roughness: 0.44,
+    metalness: 0.58,
   });
   const armorLight = new THREE.MeshStandardMaterial({
     color: armorLightColors[type] ?? armorLightColors.trooper,
-    roughness: 0.34,
-    metalness: 0.48,
+    roughness: 0.32,
+    metalness: 0.64,
   });
   const dark = new THREE.MeshStandardMaterial({
     color: 0x11191e,
@@ -69,7 +69,7 @@ function makeMaterials(type, accentValue) {
   const glow = new THREE.MeshStandardMaterial({
     color: accent,
     emissive: accent,
-    emissiveIntensity: type === 'warden' ? 2.1 : 1.7,
+    emissiveIntensity: type === 'warden' ? 1.35 : 1.15,
     roughness: 0.2,
     metalness: 0.22,
   });
@@ -192,13 +192,13 @@ function buildTrooper(root, visualRoot, config, materials, builder) {
   plate(visualRoot,[.54,.18,.18],[0,1.71,-.12],materials.dark,[0,0,0],'ART_collar');
   plate(visualRoot,[.43,.58,.18],[0,1.31,-.29],materials.armorLight,[0,0,0],'ART_packshell');
   const head = mesh(visualRoot, new THREE.BoxGeometry(0.43, 0.34, 0.4), materials.dark, {
-    name: 'helmet', position: [0, 1.91, 0], hitZone: 'head', artGeometry: robotHelmet(.48,.39,.45), artMaterial: materials.armorLight,
+    name: 'helmet', position: [0, 1.91, 0], hitZone: 'head', artGeometry: robotHelmet(.48,.39,.45,'trooper'), artMaterial: materials.armorLight,
   });
   const visor = mesh(visualRoot, new THREE.BoxGeometry(0.34, 0.085, 0.055), materials.glow, {
     name: 'visor', position: [0, 1.94, 0.227],
   });
 
-  oval(visualRoot,.20,[0,2.015,-.02],materials.armor,[1.03,.44,1.08],'ART_helmet-crown');
+  plate(visualRoot,[.43,.10,.41],[0,2.055,-.02],materials.armor,[0,0,0],'ART_helmet-crown');
   plate(visualRoot,[.29,.10,.12],[0,1.815,.17],materials.dark,[.12,0,0],'ART_jaw');
   for(const side of [-1,1]) oval(visualRoot,.115,[side*.216,1.91,-.018],materials.dark,[.36,1,.92],'ART_ear-guard');
 
@@ -230,7 +230,7 @@ function buildHunter(root, visualRoot, config, materials, builder) {
     name: 'carapace', position: [0, 1.18, -0.2], rotation: [-0.16, 0, 0],
   });
   const head = mesh(visualRoot, new THREE.ConeGeometry(0.34, 0.64, 3), materials.glow, {
-    name: 'hunter-head', position: [0, 1.57, 0.34], rotation: [Math.PI / 2, 0, 0], hitZone: 'head', artGeometry: robotHelmet(.63,.60,.48), artMaterial: materials.armor,
+    name: 'hunter-head', position: [0, 1.57, 0.34], rotation: [Math.PI / 2, 0, 0], hitZone: 'head', artGeometry: robotHelmet(.63,.60,.48,'hunter'), artMaterial: materials.armor,
   });
   // Low forward silhouette, asymmetric armour fins and a faceted luminous eye.
   for (const side of [-1,1]) {
@@ -239,7 +239,7 @@ function buildHunter(root, visualRoot, config, materials, builder) {
     jewel(visualRoot,.078,[side*.13,1.58,.60],materials.glow,[1.24,.5,.5],'ART_hunter-eye');
     oval(visualRoot,.125,[side*.32,1.24,.11],materials.dark,[.8,1,.8],'ART_hunter-joint');
   }
-  const core = mesh(visualRoot, new THREE.OctahedronGeometry(0.18, 0), materials.glow, {
+  const core = mesh(visualRoot, new THREE.OctahedronGeometry(0.105, 0), materials.glow, {
     name: 'phase-core', position: [0, 1.08, 0.5],
   });
 
@@ -262,7 +262,7 @@ function buildHunter(root, visualRoot, config, materials, builder) {
     const blade = group(visualRoot, side < 0 ? 'left-blade' : 'right-blade', {
       position: [side * 0.58, 1.14, 0.26], rotation: [0.08, 0, side * 0.46],
     });
-    mesh(blade, bladeGeometry, materials.glow, { name: 'phase-blade', position: [0, -0.17, 0.12], hitZone: 'limb' });
+    mesh(blade, bladeGeometry, materials.armorLight, { name: 'phase-blade', position: [0, -0.17, 0.12], hitZone: 'limb' });
     plate(blade,[.28,.38,.29],[0,.18,.08],materials.armorLight,[0,0,0],'ART_hunter-blade-guard');
     plate(blade,[.20,.23,.27],[0,.35,-.04],materials.dark,[0,0,0],'ART_hunter-claw-joint');
     bladeTips.push(anchor(blade, 'blade-tip', [0, -0.73, 0.12]));
@@ -273,7 +273,7 @@ function buildHunter(root, visualRoot, config, materials, builder) {
   const fins = [];
   const finGeometry = new THREE.BoxGeometry(0.07, 0.48, 0.24);
   for (const side of [-1, 0, 1]) {
-    const fin = mesh(visualRoot, finGeometry, materials.glow, {
+    const fin = mesh(visualRoot, finGeometry, materials.armorLight, {
       name: 'phase-fin', position: [side * 0.25, 1.27 + Math.abs(side) * 0.03, -0.43], rotation: [-0.22, 0, side * -0.2],
     });
     fin.userData.side = side;
@@ -289,7 +289,7 @@ function buildWarden(root, visualRoot, config, materials, builder) {
     name: 'citadel-body', position: [0, 1.42, 0], scale: [1, 1, 0.92], hitZone: 'body', artGeometry: armouredTorso(1.46,1.42,.90,'warden'),
   });
   const head = mesh(visualRoot, new THREE.OctahedronGeometry(0.39, 0), materials.glow, {
-    name: 'warden-head', position: [0, 2.38, 0.06], scale: [1, 1.1, 0.85], hitZone: 'head', artGeometry: robotHelmet(.73,.72,.69), artMaterial: materials.armor,
+    name: 'warden-head', position: [0, 2.38, 0.06], scale: [1, 1.1, 0.85], hitZone: 'head', artGeometry: robotHelmet(.73,.72,.69,'warden'), artMaterial: materials.armor,
   });
   plate(visualRoot,[.74,.19,.68],[0,2.10,.01],materials.armorLight,[0,0,0],'ART_warden-neck');
   plate(visualRoot,[.62,.13,.14],[0,2.51,.32],materials.dark,[0,0,0],'ART_warden-visor-frame');
@@ -302,10 +302,10 @@ function buildWarden(root, visualRoot, config, materials, builder) {
     oval(visualRoot,.17,[side*.71,1.84,.12],materials.dark,[1,1,1],'ART_warden-joint');
   }
   const coreMaterial = materials.glow.clone();
-  coreMaterial.emissiveIntensity = 2.35;
+  coreMaterial.emissiveIntensity = 1.65;
   coreMaterial.userData.baseEmissiveIntensity = coreMaterial.emissiveIntensity;
   materials.all.push(coreMaterial);
-  const core = mesh(visualRoot, new THREE.IcosahedronGeometry(0.34, 1), coreMaterial, {
+  const core = mesh(visualRoot, new THREE.IcosahedronGeometry(0.19, 1), coreMaterial, {
     name: 'rift-reactor', position: [0, 1.47, 0.55],
   });
   const orbAnchor = anchor(core, 'orb-origin', [0, 0, 0.42]);
@@ -345,19 +345,145 @@ function buildWarden(root, visualRoot, config, materials, builder) {
     const panel = group(visualRoot, side < 0 ? 'left-panel' : 'right-panel', {
       position: [side * 0.7, 1.58, 0.12], rotation: [0, side * -0.12, side * 0.06],
     });
-    mesh(panel, new THREE.BoxGeometry(0.38, 0.86, 0.16), materials.armorLight, { name: 'phase-panel' });
+    plate(panel,[.38,.86,.16],[0,0,0],materials.armor,[0,0,0],'ART_phase-panel');
     panel.userData.side = side;
     panels.push(panel);
   }
 
   const crown = group(visualRoot, 'broken-crown', { position: [0, 2.82, 0] });
-  const crownGeometry = new THREE.TorusGeometry(0.55, 0.075, 5, 14, Math.PI * 0.48);
-  for (let index = 0; index < 3; index += 1) {
-    mesh(crown, crownGeometry, materials.glow, {
-      name: `crown-segment-${index + 1}`, rotation: [0, 0, index * (Math.PI * 2 / 3)],
-    });
+  if(!config.rift?.visual||config.rift?.visual==='orbital'){
+    for(let index=0;index<3;index++)cosmeticMesh(crown,tintGeometry(new THREE.TorusGeometry(.48,.029,6,18,Math.PI*.48)),materials.glow,'ART_crown-segment',[0,0,0],[0,0,index*Math.PI*2/3]);
   }
   return { body, head, core, orbAnchor, legs, pylons, panels, crown, telegraphLights };
+}
+
+// A second, purely cosmetic armour pass. Small joints, recessed gasket seams,
+ // layered plates, ceramic serial markings and restrained light traces are baked
+ // into existing material batches. Nothing here participates in raycasts.
+function detailMech(archetype, root, parts, m, b, variant) {
+  const {plate,jewel,oval}=b;
+  const ring=(parent,radius,tube,pos,mat=m.dark,rot=[0,0,0],arc=Math.PI*2)=>
+    cosmeticMesh(parent,tintGeometry(new THREE.TorusGeometry(radius,tube,6,24,arc)),mat,'ART_mech-ring',pos,rot);
+  const cylinder=(parent,r1,r2,length,pos,mat=m.armorLight,rot=[0,0,0])=>
+    cosmeticMesh(parent,tintGeometry(new THREE.CylinderGeometry(r1,r2,length,10)),mat,'ART_mech-cylinder',pos,rot);
+  const seam=(parent,size,pos,rot=[0,0,0])=>plate(parent,size,pos,m.dark,rot,'ART_panel-seam');
+  const trace=(parent,size,pos,rot=[0,0,0])=>plate(parent,size,pos,m.glow,rot,'ART_status-trace');
+  const vent=(parent,x,y,z,w,rot=[0,0,0])=>{
+    for(let i=0;i<4;i++)seam(parent,[w,.024,.027],[x,y+i*.045,z],rot);
+  };
+  if(archetype==='trooper'){
+    // Recessed mask, divided chest, ribbed waist and mechanically articulated
+    // service legs. Light remains restricted to small status strips.
+    plate(root,[.40,.16,.09],[0,1.945,.233],m.dark,[0,0,0],'ART_sensor-mask');
+    for(const side of [-1,1]){
+      plate(root,[.15,.20,.14],[side*.155,1.84,.205],m.armor,[0,side*.13,side*.13],'ART_helmet-cheek');
+      trace(root,[.085,.024,.018],[side*.135,1.98,.285]);
+      plate(root,[.38,.30,.15],[side*.24,1.47,.31],m.armorLight,[.10,side*.16,side*.21],'ART_chest-laminate');
+      seam(root,[.055,.23,.03],[side*.34,1.45,.405],[0,0,side*.20]);
+      trace(root,[.13,.027,.02],[side*.20,1.46,.40],[0,0,side*.21]);
+      plate(root,[.36,.18,.42],[side*.57,1.63,-.015],m.armor,[0,0,side*.18],'ART_pauldron-overlap');
+      cylinder(root,.075,.075,.25,[side*.50,1.27,-.06],m.dark,[0,0,Math.PI/2]);
+      ring(root,.09,.024,[side*.63,1.27,-.06],m.armorLight,[0,Math.PI/2,0]);
+      vent(root,side*.23,1.05,.27,.15);
+      plate(root,[.19,.47,.22],[side*.22,1.33,-.38],m.armor,[0,0,0],'ART_back-power-cell');
+      trace(root,[.07,.23,.02],[side*.22,1.33,-.50]);
+      const leg=parts.legs[side<0?0:1];
+      plate(leg,[.29,.40,.25],[0,-.12,.09],m.armor,[0,0,0],'ART_segment-shin');
+      plate(leg,[.25,.19,.15],[0,.27,.10],m.armorLight,[0,0,0],'ART_thigh-cap');
+      seam(leg,[.22,.035,.02],[0,-.08,.23]);
+      cylinder(leg,.048,.048,.44,[side*.10,-.04,-.11],m.armorLight);
+      ring(leg,.083,.025,[side*.13,.09,.01],m.armorLight,[0,Math.PI/2,0]);
+      trace(leg,[.055,.18,.02],[side*.076,-.12,.225]);
+    }
+    for(let i=0;i<3;i++)seam(root,[.33,.034,.07],[0,.97+i*.075,.235]);
+    plate(root,[.30,.11,.08],[0,1.24,.31],m.armorLight,[0,0,0],'ART_sternum');
+  }else if(archetype==='hunter'){
+    // Insectile carapace with angular overlapping plates and a narrow multi-eye
+    // sensor cluster. Long dark fins/slender legs rather than a solid glow.
+    plate(root,[.47,.16,.20],[0,1.59,.48],m.dark,[0,0,0],'ART_hunter-mask');
+    for(const side of [-1,1]){
+      plate(root,[.28,.50,.30],[side*.27,1.17,.23],m.armorLight,[.16,side*.4,side*.34],'ART_split-shell');
+      plate(root,[.20,.43,.20],[side*.23,.87,.27],m.armor,[0,side*.25,side*.24],'ART_abdomen-plate');
+      trace(root,[.17,.055,.04],[side*.135,1.62,.625],[0,0,side*.13]);
+      trace(root,[.085,.035,.04],[side*.17,1.54,.625],[0,0,side*.14]);
+      plate(root,[.16,.51,.28],[side*.33,1.37,-.29],m.armor,[.28,side*.12,side*.31],'ART_folded-carapace');
+      seam(root,[.075,.27,.035],[side*.345,1.37,-.43],[.28,0,side*.31]);
+      const leg=parts.legs[side<0?0:1];
+      plate(leg,[.24,.39,.22],[0,-.11,.025],m.armor,[.12,0,0],'ART_stride-shell');
+      cylinder(leg,.047,.047,.42,[side*.07,-.04,-.10],m.armorLight);
+      ring(leg,.085,.023,[side*.10,.11,.02],m.dark,[0,Math.PI/2,0]);
+      trace(leg,[.048,.19,.028],[0,-.05,.145]);
+      const arm=parts.blades[side<0?0:1];
+      plate(arm,[.25,.22,.33],[0,.055,.12],m.dark,[0,0,0],'ART_armature-guard');
+      trace(arm,[.027,.60,.026],[side*.05,-.225,.20],[0,0,side*.035]);
+      ring(arm,.115,.024,[side*.09,.24,.055],m.armorLight,[0,Math.PI/2,0]);
+    }
+    ring(root,.16,.028,[0,1.08,.49],m.dark);
+    ring(root,.119,.016,[0,1.08,.505],m.armorLight);
+    for(let i=0;i<4;i++)seam(root,[.28,.045,.045],[0,1.20+i*.085,-.42],[.12,0,0]);
+  }else{
+    // Warden: heavier mechanical frame, a recessed reactor with segmented
+    // housing, angular sensor face, articulated piston legs and moving pylons.
+    ring(root,.315,.080,[0,1.47,.48],m.dark);
+    ring(root,.269,.044,[0,1.47,.55],m.armorLight);
+    ring(root,.231,.019,[0,1.47,.585],m.glow,[0,0,0],Math.PI*1.72);
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      plate(root,[.12,.19,.10],[Math.sin(a)*.333,1.47+Math.cos(a)*.333,.56],m.armor,[0,0,-a],'ART_reactor-lock');
+    }
+    plate(root,[.62,.20,.18],[0,2.47,.34],m.dark,[0,0,0],'ART_war-mask');
+    for(const side of [-1,1]){
+      plate(root,[.25,.31,.22],[side*.26,2.36,.37],m.armorLight,[.15,side*.28,side*.22],'ART_war-cheek');
+      trace(root,[.17,.041,.035],[side*.18,2.47,.45],[0,0,side*.10]);
+      plate(root,[.43,.55,.23],[side*.51,1.71,.42],m.armor,[.03,side*.28,side*.25],'ART_ward-laminate');
+      vent(root,side*.40,1.10,.47,.19,[0,0,side*.13]);
+      plate(root,[.32,.69,.24],[side*.47,1.49,-.50],m.armorLight,[0,0,side*.08],'ART_spine-cooling');
+      trace(root,[.06,.40,.045],[side*.47,1.49,-.64]);
+      const leg=parts.legs[side<0?0:1];
+      plate(leg,[.51,.56,.27],[0,-.055,.21],m.armor,[0,0,0],'ART_warden-greave');
+      plate(leg,[.45,.18,.43],[0,.32,.11],m.armorLight,[0,0,0],'ART_leg-joint-shell');
+      cylinder(leg,.075,.075,.56,[side*.17,-.05,-.18],m.armorLight);
+      ring(leg,.16,.043,[side*.25,.13,.025],m.dark,[0,Math.PI/2,0]);
+      trace(leg,[.075,.25,.034],[0,-.12,.36]);
+      const pylon=parts.pylons[side<0?0:1];
+      plate(pylon,[.44,.78,.20],[0,-.06,.22],m.armor,[0,0,0],'ART_pylon-front');
+      seam(pylon,[.25,.68,.035],[0,-.06,.335]);
+      trace(pylon,[.07,.43,.028],[0,-.07,.37]);
+      plate(pylon,[.42,.25,.46],[0,-.50,.025],m.armor,[0,0,0],'ART_pylon-foot');
+      ring(pylon,.16,.025,[0,.36,.33],m.armorLight);
+      const panel=parts.panels[side<0?0:1];
+      plate(panel,[.34,.73,.11],[0,0,.065],m.armor,[0,0,0],'ART_ward-panel');
+      trace(panel,[.045,.56,.022],[0,0,.13]);
+      seam(panel,[.21,.04,.022],[0,.25,.13]);
+    }
+    for(let i=0;i<3;i++)plate(root,[.68-i*.1,.11,.15],[0,.96+i*.12,.34],m.armorLight,[0,0,0],'ART_rib');
+    // Keep the existing animated crown; metallic arches give it a recognizable
+    // outline even when its energy strips dim at idle.
+    if(variant==='night'){
+      // Distinct spiked diadem with swept graphite antenna pylons.
+      for(let i=0;i<3;i++){
+        const a=i*Math.PI*2/3;
+        const x=Math.cos(a)*.37,z=Math.sin(a)*.37;
+        plate(parts.crown,[.16,.52,.24],[x,.13,z],m.armorLight,[0,-a,.14],'ART_night-crown-fin');
+        trace(parts.crown,[.045,.35,.035],[x,.16,z+.13],[0,-a,.14]);
+      }
+    }else if(variant==='foundry'){
+      // A low segmented turbine crown: blunt heat exchangers instead of halo.
+      for(let i=0;i<4;i++){
+        const a=i*Math.PI/2,x=Math.cos(a)*.39,z=Math.sin(a)*.39;
+        plate(parts.crown,[.32,.21,.23],[x,.05,z],m.armorLight,[0,-a,0],'ART_heat-exchanger');
+        trace(parts.crown,[.19,.06,.05],[x,.12,z+.12],[0,-a,0]);
+      }
+    }else if(variant==='frost'){
+      for(let i=0;i<4;i++){
+        const a=i*Math.PI/2;
+        cosmeticMesh(parts.crown,tintGeometry(new THREE.ConeGeometry(.15,.55,5)),m.armorLight,'ART_crystal-crown',[Math.cos(a)*.32,.15,Math.sin(a)*.32],[.19,0,-.19]);
+        cosmeticMesh(parts.crown,tintGeometry(new THREE.ConeGeometry(.09,.28,4)),m.glow,'ART_crystal-tip',[Math.cos(a)*.32,.36,Math.sin(a)*.32]);
+      }
+    }else{
+      for(let i=0;i<3;i++)ring(parts.crown,.51,.060,[0,0,-.025],m.armorLight,[0,0,i*Math.PI*2/3],Math.PI*.40);
+    }
+  }
 }
 
 // Distinctive, original low-poly silhouettes for the RIFTWORLDS robots.
@@ -387,7 +513,8 @@ function applyRiftArt(config, root, parts, m, builder) {
       plate(root,[.34,.66,.28],[side*.54,1.3,.24],m.armor,[0,side*.18,side*.12],'ART_sentinel-guard');
       plate(root,[.17,.54,.06],[side*.54,1.3,.4],m.glow,[0,0,side*.12],'ART_sentinel-light');
     }
-    torus(root,.28,.035,[0,1.40,.42],[0,0,0],Math.PI*1.7);
+    torus(root,.28,.025,[0,1.40,.42],[0,0,0],Math.PI*1.7);
+    for(const side of [-1,1])plate(root,[.30,.50,.23],[side*.64,1.40,.10],m.armorLight,[0,side*.18,side*.18],'ART_sentinel-guard-shell');
   }else if(visual==='skitter'){
     root.scale.set(.78,.81,1.14);
     for(const side of [-1,1]){
@@ -395,6 +522,7 @@ function applyRiftArt(config, root, parts, m, builder) {
       jewel(root,.12,[side*.32,1.36,.3],m.glow,[1,.38,.7],'ART_skitter-sensor');
     }
     plate(root,[.53,.18,.48],[0,1.18,-.22],m.armorLight,[-.14,0,0],'ART_skitter-carapace');
+    for(const side of [-1,1])plate(root,[.22,.30,.53],[side*.31,1.20,-.26],m.armor,[.18,side*.15,side*.36],'ART_skitter-wing');
   }else if(visual==='relay'){
     root.scale.set(.85,1.02,.92);
     torus(root,.39,.034,[0,2.13,-.04],[Math.PI*.5,0,0]);
@@ -416,13 +544,17 @@ function applyRiftArt(config, root, parts, m, builder) {
       plate(root,[.38,.68,.28],[side*.59,1.34,.14],m.armorLight,[0,side*.24,side*.08],'ART_bulwark-laminates');
       plate(root,[.16,.52,.052],[side*.59,1.34,.31],m.glow,[0,0,side*.08],'ART_bulwark-strips');
     }
-    torus(root,.30,.043,[0,1.40,.43],[0,0,0]);
+    torus(root,.30,.025,[0,1.40,.43],[0,0,0]);
+    for(const side of [-1,1])plate(root,[.42,.47,.35],[side*.53,1.59,-.14],m.armor,[0,0,side*.12],'ART_bulwark-heavy-shoulder');
   }else if(visual==='night'){
     root.scale.set(.91,1.15,.95);
     for(const side of [-1,1]){
       spike(root,.19,1.05,[side*.68,2.38,-.2],[0,0,side*-.24],m.armor);
       torus(root,.37,.025,[side*.64,2.12,-.24],[0,side*.55,0],Math.PI*1.4);
       plate(root,[.10,.88,.08],[side*.67,1.60,.45],m.glow,[0,0,side*.12],'ART_night-traces');
+      plate(root,[.29,.88,.42],[side*.89,2.13,-.12],m.armorLight,[.18,side*.18,side*.49],'ART_night-wing');
+      plate(root,[.19,.47,.23],[side*.25,2.53,-.01],m.armor,[.20,0,side*.24],'ART_night-temple');
+      plate(root,[.055,.33,.045],[side*.24,2.56,.14],m.glow,[0,0,side*.24],'ART_night-optic');
     }
   }else if(visual==='foundry'){
     root.scale.set(1.15,1.01,1.18);
@@ -430,6 +562,10 @@ function applyRiftArt(config, root, parts, m, builder) {
       oval(root,.42,[side*.8,1.95,-.16],m.armor,[1.15,.77,1.1],'ART_forge-shoulder');
       torus(root,.38,.075,[side*.8,1.94,.13],[0,side*.42,0]);
       plate(root,[.48,.78,.28],[side*.43,1.12,-.38],m.armorLight,[.1,0,0],'ART_forge-bracing');
+      plate(root,[.58,.44,.60],[side*.80,2.04,-.06],m.armorLight,[0,0,side*.16],'ART_forge-industrial-cap');
+      for(let i=0;i<4;i++)plate(root,[.38,.06,.06],[side*.79,1.95+i*.075,.28],m.dark,[0,0,side*.10],'ART_forge-grille');
+      plate(root,[.28,.34,.34],[side*.39,2.28,-.43],m.dark,[0,0,0],'ART_forge-exhaust');
+      plate(root,[.28,.055,.09],[side*.39,2.45,-.43],m.glow,[0,0,0],'ART_forge-heat');
     }
   }else if(visual==='frost'){
     root.scale.set(.94,1.08,1.02);
@@ -438,12 +574,21 @@ function applyRiftArt(config, root, parts, m, builder) {
       spike(root,.14,.66,[side*.61,1.84,.49],[.15,0,side*-.42],m.glow);
     }
     spike(root,.25,.71,[0,2.70,-.16],[0,0,0],m.armorLight);
+    for(const side of [-1,1]){
+      spike(root,.19,.72,[side*.67,1.85,-.37],[-.42,0,side*.64],m.armorLight);
+      spike(root,.13,.61,[side*.46,1.45,.49],[.15,0,side*.42],m.armorLight);
+      plate(root,[.27,.41,.19],[side*.38,1.45,.49],m.armorLight,[.10,side*.15,side*.38],'ART_frost-facet');
+      plate(root,[.036,.27,.045],[side*.41,1.5,.61],m.glow,[0,0,side*.38],'ART_frost-refraction');
+    }
   }else if(visual==='orbital'){
     root.scale.set(1.04,.98,1.12);
     torus(root,1.20,.045,[0,1.91,-.36],[Math.PI*.26,0,.24],Math.PI*1.85);
     for(const side of [-1,1]){
       torus(root,.46,.05,[side*.82,1.80,-.12],[.3,.51*side,side*.6],Math.PI*1.8);
-      jewel(root,.2,[side*.98,2.18,-.09],m.glow,[.8,1.3,.8],'ART_orbital-satellite');
+      jewel(root,.14,[side*.98,2.18,-.09],m.glow,[.8,1.3,.8],'ART_orbital-satellite');
+      plate(root,[.34,.66,.28],[side*.99,1.87,-.27],m.armorLight,[.24,side*.38,side*.38],'ART_orbital-sail');
+      torus(root,.25,.034,[side*.98,2.18,-.09],[0,side*.45,0],Math.PI*1.65);
+      plate(root,[.20,.42,.18],[side*.49,1.44,.38],m.dark,[0,0,side*.2],'ART_orbital-field-cell');
     }
   }
   // Existing elite shield intercept geometry already covers the rig; recolour
@@ -468,6 +613,7 @@ export function makeEnemyVisual(type, config, { expeditionAI = false } = {}) {
   else if (archetype === 'warden') visualParts = buildWarden(root, visualRoot, config, materials, builder);
   else visualParts = buildTrooper(root, visualRoot, config, materials, builder);
 
+  detailMech(archetype,visualRoot,visualParts,materials,builder,config.rift?.visual);
   const shield = addShield(archetype, config, visualRoot, materials, builder);
   applyRiftArt(config,visualRoot,visualParts,materials,builder);
   rememberTransform(visualRoot);
@@ -478,6 +624,7 @@ export function makeEnemyVisual(type, config, { expeditionAI = false } = {}) {
   root.userData.visualParts = visualParts;
   root.userData.glowMaterial = materials.glow;
   root.userData.groundOffset = ENEMY_GROUND_OFFSET;
+  root.userData.artDirection = "MECHFORGE";
   batchCosmeticChildren(visualRoot);
   if(expeditionAI){
     const indicator=cosmeticMesh(root,tintGeometry(new THREE.RingGeometry(.70,1.0,24)),new THREE.MeshBasicMaterial({color:0x72ffc2,side:THREE.DoubleSide,transparent:true,opacity:.8,depthWrite:false}),'ART_evolution-status',[0,-ENEMY_GROUND_OFFSET+.08,0],[-Math.PI/2,0,0]);

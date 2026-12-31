@@ -182,19 +182,22 @@ export function armouredTorso(width,height,depth,style='trooper'){
   geo.name='ART_TORSO_'+style.toUpperCase();return geo;
 }
 
-export function robotHelmet(width,height,depth){
-  const geo=new THREE.SphereGeometry(1,16,10);
-  geo.scale(width/2,height/2,depth/2);
-  // A polished rounded shell with a narrower jaw rather than a cuboid.
-  const positions=geo.attributes.position;
-  for(let i=0;i<positions.count;i++){
-    const y=positions.getY(i)/(height/2);
-    const taper=1-Math.max(0,-y)*.19;
-    positions.setX(i,positions.getX(i)*taper);
-    positions.setZ(i,positions.getZ(i)*(1-Math.max(0,-y)*.1));
+// Armoured robotic head profiles: a segmented alloy shell, squared-off jaw,
+// sloped brow and tapered rear. Each is a visual-only replacement of its
+// established hit proxy, not a change to the rig's target dimensions.
+export function robotHelmet(width,height,depth,style='trooper'){
+  const profiles={
+    trooper:[[-.5,.52,.70],[-.32,.82,.89],[.02,1,1],[.28,.97,.92],[.5,.69,.65]],
+    hunter:[[-.5,.42,.76],[-.22,.72,1],[.08,1,.97],[.35,.86,.75],[.5,.50,.53]],
+    warden:[[-.5,.57,.62],[-.25,.84,.83],[.07,1,1],[.38,.84,.92],[.5,.53,.70]],
+  }[style]??[];
+  const points=[];
+  for(const [y,sx,sz] of profiles){
+    for(const [x,z] of [[-.67,-1],[.67,-1],[1,-.60],[1,.54],[.52,1],[-.52,1],[-1,.54],[-1,-.60]])
+      points.push(new THREE.Vector3(x*width*sx*.5,y*height,z*depth*sz*.5));
   }
-  geo.computeVertexNormals();tintGeometry(geo);
-  geo.name='ART_HELMET';return geo;
+  const geo=new ConvexGeometry(points);tintGeometry(geo,WHITE,true);
+  geo.name='ART_MECH_HELMET_'+style.toUpperCase();return geo;
 }
 
 export function curledGlove(size){
