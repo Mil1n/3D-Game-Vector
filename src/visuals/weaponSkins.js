@@ -42,7 +42,14 @@ const shaderPattern = /* glsl */`
     if(style<24.5){float lava=sin(uv.x*10.0+sin(uv.y*7.0)*2.1)*sin(uv.y*12.0+cos(uv.x*9.0)*1.3);return smoothstep(-.24,.63,lava)*.91;}
     if(style<25.5){float current=fract(uv.x*2.4+sin(uv.y*8.0+uv.x*5.0)*.22);return smoothstep(.12,.18,current)*(1.0-smoothstep(.53,.68,current))*.93;}
     if(style<26.5){vec2 d=uv*vec2(.90,1.25)-vec2(.10,-.18);float r=length(d);return max(vskinLine(r*4.5,.12),vskinLine(r*9.0,.045)*.68)*.94;}
-    float aurora=.5+.5*sin(uv.x*14.0+sin(uv.y*8.0)*2.3);return smoothstep(.23,.89,aurora)*.87;
+    if(style<27.5){float aurora=.5+.5*sin(uv.x*14.0+sin(uv.y*8.0)*2.3);return smoothstep(.23,.89,aurora)*.87;}
+    if(style<28.5){vec2 cell=uv*7.0;float constellation=1.0-smoothstep(.04,.18,length(fract(cell)-.5));return max(constellation,max(vskinLine(cell.x,.018),vskinLine(cell.y,.018))*.45)*.86;}
+    if(style<29.5){vec2 q=vec2(a,b)*4.0;float node=length(fract(q)-.5);return max(vskinLine(q.x,.045)*step(.25,fract(q.y)),1.0-smoothstep(.12,.21,node))*.90;}
+    if(style<30.5){float wave=sin(a*15.0+cos(b*8.0)*1.25);return smoothstep(-.28,.6,wave)*.85;}
+    if(style<31.5){vec2 q=uv*vec2(4.0,6.0);return max(vskinLine(q.x,.028)*step(.25,fract(q.y)),vskinLine(q.y,.04)*step(.4,fract(q.x)))*.80;}
+    if(style<32.5){vec2 d=vec2(a,b)*3.1;float x=abs(fract(d.x)-.5),y=abs(fract(d.y)-.5);return (1.0-smoothstep(.03,.08,abs(max(x,y)-.34)))*.91;}
+    if(style<33.5){float bolt=fract(uv.x*2.7+abs(fract(uv.y*6.0)-.5)*.8);return (1.0-smoothstep(.12,.25,bolt))*step(.15,fract(uv.y*3.0))*.83;}
+    vec2 d=uv*vec2(1.05,1.30)-vec2(.13,-.1);float r=length(d);return max(vskinLine(r*4.2,.09),vskinLine(atan(d.y,d.x)*1.8,.023)*step(.15,r))*.89;
   }
   float vskinSecond(vec3 p,float style){
     if(style<19.5)return 0.0;
@@ -55,7 +62,14 @@ const shaderPattern = /* glsl */`
     if(style<24.5){float lava=sin(uv.x*10.0+sin(uv.y*7.0)*2.1)*sin(uv.y*12.0+cos(uv.x*9.0)*1.3);return (1.0-smoothstep(.025,.105,abs(lava-.30)))*.96;}
     if(style<25.5){float current=fract(uv.x*2.4+sin(uv.y*8.0+uv.x*5.0)*.22);return max(vskinLine(current-.16,.026),vskinLine(current+.15,.018))*.91;}
     if(style<26.5){vec2 d=uv*vec2(.90,1.25)-vec2(.10,-.18);float r=length(d);float rays=vskinLine(atan(d.y,d.x)*1.91,.013);return max(vskinLine(r*4.5+.11,.026),rays*step(.18,r)*.58)*.96;}
-    float ribbon=.5+.5*sin(uv.y*11.0+cos(uv.x*8.0)*2.5);return smoothstep(.45,.92,ribbon)*.80;
+    if(style<27.5){float ribbon=.5+.5*sin(uv.y*11.0+cos(uv.x*8.0)*2.5);return smoothstep(.45,.92,ribbon)*.80;}
+    if(style<28.5){vec2 q=uv*12.0;return (1.0-smoothstep(.04,.09,length(fract(q)-.5)))*step(.7,vskinRandom(floor(q)))*.93;}
+    if(style<29.5){vec2 q=vec2(a,b)*4.0;return max(vskinLine(q.y,.018),vskinLine(q.x,.018)*vskinLine(q.y,.09))*.91;}
+    if(style<30.5){float pulse=cos(b*17.0+sin(a*8.0)*2.0);return (1.0-smoothstep(.05,.19,abs(pulse)))*.84;}
+    if(style<31.5){vec2 q=uv*vec2(4.0,6.0);return max(vskinLine(q.x+.12,.013)*step(.6,fract(q.y)),vskinLine(q.y+.12,.013)*step(.6,fract(q.x)))*.88;}
+    if(style<32.5){vec2 d=vec2(a,b)*3.1;return max(vskinLine(d.x,.015),vskinLine(d.y,.015))*.86;}
+    if(style<33.5){float pulse=a*4.0+abs(fract(b*5.0)-.5);return vskinLine(pulse,.037)*.95;}
+    vec2 d=uv*vec2(1.05,1.30)-vec2(.13,-.1);return vskinLine(length(d)*8.4+.22,.026)*.92;
   }
 `;
 
@@ -121,7 +135,7 @@ export function applyWeaponSkin(model,skinId=DEFAULT_WEAPON_SKIN) {
         configurePattern(material,config,original);
         break;
       case 'weapon-dark':
-        if(config.series==='detail')configurePattern(material,config,original,.34);
+        if(config.series==='detail'||config.series==='archive')configurePattern(material,config,original,.34);
         else if(original.uniforms)restore(material,original);
         material.color.set(config.dark);break;
       case 'weapon-accent': material.color.set(config.accent);material.emissive.set(config.accent);break;

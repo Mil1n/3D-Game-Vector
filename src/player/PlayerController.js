@@ -475,6 +475,8 @@ export class PlayerController {
     runtime.enabled = Boolean(enabled);
     runtime.loadout = normalizeClassLoadout(loadout, level);
     if (runtime.enabled && this._classIs('sentinel') && this._classHas('sentinel-plating')) this.addArmor(15);
+    if(this._classIs('sentinel')&&this._classHas('sentinel-fortress')){this.maxArmor+=15;this.addArmor(15);}
+    if(this._classIs('medic')&&this._classHas('medic-vitality'))this.modifyMaxHealth(15,true);
     this._emit('player:class-configured', this.getClassState());
     return this.getClassState();
   }
@@ -494,7 +496,7 @@ export class PlayerController {
   _classCooldown() {
     const runtime = this._classRuntime;
     const definition = CLASS_DEFINITIONS[runtime.loadout.classId];
-    return definition.cooldown * (this._classHas(definition.id + '-recharge') ? .8 : 1);
+    return definition.cooldown * (this._classHas(definition.id + '-recharge') ? .8 : 1) * (this._classHas('medic-catalyst') ? .9 : 1);
   }
 
   activateClassAbility() {
@@ -503,7 +505,7 @@ export class PlayerController {
     const classId = runtime.loadout.classId;
     if (classId === 'medic' && this.health >= this.maxHealth) return false;
     const definition = CLASS_DEFINITIONS[classId];
-    runtime.duration = definition.duration + (this._classHas('runner-overflow') ? 2 : 0);
+    runtime.duration = definition.duration + (this._classHas('runner-overflow') || this._classHas('sentinel-field') ? 2 : 0);
     runtime.remaining = runtime.duration;
     runtime.cooldownTotal = runtime.cooldown = this._classCooldown();
     if (classId === 'sentinel') this.addArmor(30 + (this._classHas('sentinel-reserve') ? 15 : 0));
@@ -550,11 +552,11 @@ export class PlayerController {
   _classMoveScale(sprinting) {
     if (!this._classIs('runner')) return 1;
     const passive = sprinting ? 1.08 + (this._classHas('runner-flow') ? .06 : 0) : 1;
-    return passive * (this._classRuntime.remaining > 0 ? 1.22 : 1);
+    return passive * (this._classRuntime.remaining > 0 ? (this._classHas('runner-surge')?1.30:1.22) : 1);
   }
 
   _classArmorBonus() {
-    return this._classIs('sentinel') ? .08 + (this._classRuntime.remaining > 0 ? .16 : 0) : 0;
+    return this._classIs('sentinel') ? .08 + (this._classHas('sentinel-lattice') ? .05 : 0) + (this._classRuntime.remaining > 0 ? .16 : 0) : 0;
   }
 
   setParkourEnabled(enabled = true) {
@@ -669,7 +671,7 @@ export class PlayerController {
     this._dashRemaining = this.config.dashDuration;
     this._dashCooldownRemaining = this.config.dashCooldown
       * Math.max(0.1, this.modifiers.dashCooldown)
-      * Math.max(0.1, Number(this.anomaly?.dashScale ?? 1));
+      * Math.max(0.1, Number(this.anomaly?.dashScale ?? 1)) * (this._classIs('runner')&&this._classHas('runner-dash') ? .85 : 1);
     this._dashDirection.copy(this._wishDirection);
     if (this._dashDirection.lengthSq() < 0.05) this._dashDirection.copy(TEMP_FORWARD);
     this._dashDirection.normalize();
@@ -719,7 +721,7 @@ export class PlayerController {
     const hasInput = this._wishDirection.lengthSq() > 0.001;
     const acceleration = this.grounded
       ? (hasInput ? this.config.groundAcceleration : this.config.groundDeceleration)
-      : this.config.airAcceleration * (this._classIs('runner') ? 1.18 : 1);
+      : this.config.airAcceleration * (this._classIs('runner') ? 1.18+(this._classHas('runner-gyro') ? .15 : 0) : 1);
     const maxDelta = acceleration * this._overdriveSpeedScale * dt;
     this.body.velocity.x = moveTowards(this.body.velocity.x, targetX, maxDelta);
     this.body.velocity.z = moveTowards(this.body.velocity.z, targetZ, maxDelta);
@@ -1173,7 +1175,7 @@ export class PlayerController {
 
   heal(amount, {classAbility = false} = {}) {
     const before = this.health;
-    const scale = !classAbility && this._classIs('medic') ? 1.15 + (this._classHas('medic-supplies') ? .1 : 0) : 1;
+    const scale = !classAbility && this._classIs('medic') ? 1.15 + (this._classHas('medic-supplies') ? .1 : 0) + (this._classHas('medic-resilience') ? .15 : 0) : 1;
     this.health = clamp(this.health + Math.max(0, Number(amount) || 0) * scale, 0, this.maxHealth);
     const restored = this.health - before;
     if (restored > 0) this._emit('player:healthChanged', { health: this.health, armor: this.armor });
@@ -1231,7 +1233,7 @@ export class PlayerController {
   getDashState() {
     const total = this.config.dashCooldown
       * Math.max(0.1, this.modifiers.dashCooldown)
-      * Math.max(0.1, Number(this.anomaly?.dashScale ?? 1));
+      * Math.max(0.1, Number(this.anomaly?.dashScale ?? 1)) * (this._classIs('runner')&&this._classHas('runner-dash') ? .85 : 1);
     return {
       ready: total > 0 ? clamp(1 - this._dashCooldownRemaining / total, 0, 1) : 1,
       remaining: this._dashCooldownRemaining,

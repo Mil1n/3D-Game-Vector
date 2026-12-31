@@ -126,6 +126,7 @@ export const ENEMY_CONFIGS=deepFreeze({
     role:'ranged',health:132,shield:65,speed:3.1,preferredRange:15,
     damage:14,accuracy:.8,spawnCost:3,score:190,experience:28,color:'#56e1d5',
     rift:{burst:1,windup:.64,rest:1.75,visual:'sentinel'},
+    breach:{recharge:28,charges:2,windup:1.35,rest:7},
   }),
   skitter:variant('hunter','skitter',{
     name:'Искровой скиталец',description:'Лёгкий прыгучий мех; после короткой телеграфируемой атаки отступает.',
@@ -177,6 +178,40 @@ export const EXPEDITION_BOSS_STAGES=deepFreeze({
   'frost-archon':[['orbVolley','hazard'],['hazard','breach'],['breach','hazard','hazard']],
   'orbital-leviathan':[['orbVolley','orbVolley'],['orbVolley','breach'],['breach','orbVolley','hazard','orbVolley']],
 });
+// THE BREACH uses fixed, fictional phase-field layouts: every damaging
+// surface is previewed before arming and its pattern never follows the player.
+// A single cast has one shared damage cadence, even if its regions overlap.
+export const BREACH_BOSS_SIGNATURES=deepFreeze({
+  warden:{
+    name:'Разлом ядра',hint:'Покиньте светящийся круг или прервите заряд',pattern:'single',shape:'disk',
+    radius:3.4,windup:1.8,recovery:2.1,duration:1.6,damage:16,interrupt:85,color:'#f34c8f',
+    stages:[['orbVolley','signature'],['hazard','signature','orbVolley'],['signature','orbVolley','hazard']],
+  },
+  'night-overseer':{
+    name:'Двойное эхо',hint:'Между двумя областями остаётся свободный проход',pattern:'split',shape:'disk',
+    radius:2.5,windup:1.85,recovery:2.2,duration:1.55,damage:15,interrupt:75,color:'#40e5ff',
+    stages:[['orbVolley','signature'],['signature','orbVolley','hazard'],['signature','orbVolley','signature','hazard']],
+  },
+  'foundry-titan':{
+    name:'Кольцо горна',hint:'Центр и пространство за внешним кольцом безопасны',pattern:'single',shape:'annulus',
+    radius:6,windup:2.1,recovery:2.6,duration:1.8,damage:18,interrupt:105,color:'#ff8a36',
+    stages:[['hazard','signature'],['signature','hazard','orbVolley'],['signature','hazard','signature','orbVolley']],
+  },
+  'frost-archon':{
+    name:'Ледяное созвездие',hint:'Не наступайте в отмеченные кристаллические области',pattern:'triad',shape:'disk',
+    radius:2.35,windup:2.15,recovery:2.35,duration:2.25,damage:14,interrupt:90,color:'#9af6ff',
+    stages:[['orbVolley','signature'],['signature','hazard','orbVolley'],['signature','hazard','signature']],
+  },
+  'orbital-leviathan':{
+    name:'Орбитальный контур',hint:'Кольцо возникает вокруг хранителя; уходите за внешний край',pattern:'orbital',shape:'annulus',
+    radius:7,windup:1.95,recovery:2.15,duration:1.6,damage:16,interrupt:85,color:'#b9a2ff',
+    stages:[['orbVolley','signature'],['signature','orbVolley','hazard'],['orbVolley','signature','signature','hazard']],
+  },
+});
+export const BREACH_SIGNATURES_BY_PHASE=deepFreeze(Object.fromEntries(
+  Object.entries(BREACH_BOSS_SIGNATURES).map(([id,signature])=>[id,signature.stages]),
+));
+
 export const BOSS_FOR_MAP=deepFreeze({
   'night-district':'night-overseer','iron-foundry':'foundry-titan','frost-station':'frost-archon','orbital-rift':'orbital-leviathan',
 });

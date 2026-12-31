@@ -4,7 +4,7 @@ import { createDefaultProfile, validateProfile, SaveManager } from '../src/core/
 import { createModeInfo } from '../src/configs/modeConfigs.js';
 import { beginArmoryRun, cancelArmoryRun, settleArmoryRun, getArmoryState, applyArmoryAction } from '../src/core/armoryEconomy.js';
 import { getContractState, normalizeContracts, CONTRACT_MILESTONES } from '../src/core/contracts.js';
-import { SKIN_CATALOG, CONTRACT_SKIN_CATALOG, ALL_SKIN_BY_ID } from '../src/configs/skinConfigs.js';
+import { SKIN_CATALOG, CONTRACT_SKIN_CATALOG, ARCHIVE_SKIN_CATALOG, ALL_SKIN_BY_ID } from '../src/configs/skinConfigs.js';
 import { createWeaponModel } from '../src/combat/WeaponSystem.js';
 import { WEAPON_CONFIGS } from '../src/configs/weaponConfigs.js';
 import { applyWeaponSkin } from '../src/visuals/weaponSkins.js';
@@ -30,7 +30,7 @@ test('migration initializes contract progress without spending, rewards, or rewr
   assert.equal(original.stats.kills,1234);
   assert.deepEqual(state(original).stats,{kills:0,runs:0,wins:0,modes:[]});
   assert.equal(state(original).seals,0);
-  assert.equal(getArmoryState(original).items.length,SKIN_CATALOG.length+CONTRACT_SKIN_CATALOG.length);
+  assert.equal(getArmoryState(original).items.length,SKIN_CATALOG.length+CONTRACT_SKIN_CATALOG.length+ARCHIVE_SKIN_CATALOG.length);
   assert.equal(getArmoryState(original).caseOdds.length,SKIN_CATALOG.length-1);
 });
 

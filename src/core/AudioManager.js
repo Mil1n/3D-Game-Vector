@@ -18,28 +18,36 @@ const SOUND_PRESETS = Object.freeze({
   railShot: { group: 'weapons', duration: 0.52, gain: 0.48, noise: 0.2, filter: 4200, layers: [['sine', 1380, 120, 0.42], ['sawtooth', 310, 72, 0.22]] },
   plasmaShot: { group: 'weapons', duration: 0.09, gain: 0.3, noise: 0.1, filter: 5200, layers: [['square', 1650, 520, 0.2], ['sine', 790, 240, 0.34]] },
   novaShot: { group: 'weapons', duration: 0.72, gain: 0.56, noise: 0.72, filter: 1350, layers: [['sawtooth', 180, 38, 0.42], ['sine', 62, 24, 0.5], ['triangle', 980, 105, 0.14]] },
+  // Mechanical/environmental one-shots. The layer tail fractions and noise
+  // filter sweep make a short transient and a decay independently audible.
+  robotArrival: { group:'effects', duration:.53, gain:.28, noise:.46, filter:2100, filterEnd:370, noiseTail:.78, attack:.004,
+    layers:[['triangle',218,47,.42,.95],['sawtooth',410,96,.15,.46]] },
+  robotWarning: { group:'effects', duration:.29, gain:.25, noise:.19, filter:3200, filterEnd:1700, noiseTail:.45, attack:.005,
+    layers:[['square',440,325,.24,.68],['sine',135,83,.31,.98]] },
+  robotCollapse: { group:'effects', duration:.42, gain:.31, noise:.72, filter:1890, filterEnd:420, noiseTail:.78, attack:.002,
+    layers:[['triangle',156,35,.44,.98],['square',290,72,.14,.26]] },
   enemyShot: { group: 'effects', duration: 0.2, gain: 0.26, noise: 0.22, filter: 2200, layers: [['square', 380, 120, 0.34]] },
   dryFire: { group: 'weapons', duration: 0.055, gain: 0.2, noise: 0.35, filter: 3900, layers: [['square', 180, 120, 0.14]] },
   reload: { group: 'weapons', duration: 0.16, gain: 0.17, noise: 0.2, filter: 2600, layers: [['triangle', 240, 410, 0.18]] },
   hitConfirm: { group: 'weapons', duration: 0.055, gain: 0.13, noise: 0.04, filter: 6800, layers: [['sine', 980, 720, 0.22]] },
   headshotConfirm: { group: 'weapons', duration: 0.11, gain: 0.2, noise: 0.025, filter: 7600, layers: [['sine', 1320, 1960, 0.28], ['triangle', 660, 980, 0.12]] },
   killConfirm: { group: 'weapons', duration: 0.18, gain: 0.24, noise: 0.06, filter: 5400, layers: [['triangle', 260, 920, 0.26], ['sine', 780, 1560, 0.18]] },
-  hit: { group: 'effects', duration: 0.07, gain: 0.2, noise: 0.22, filter: 5200, layers: [['sine', 920, 620, 0.25]] },
+  hit: { group: 'effects', duration: 0.10, gain: 0.22, noise: 0.55, filter: 5200, filterEnd:880, noiseTail:.58, attack:.002, layers: [['triangle', 510, 118, 0.26,.9], ['sine', 920, 620, .12,.40]] },
   criticalHit: { group: 'effects', duration: 0.12, gain: 0.25, noise: 0.16, filter: 6200, layers: [['sine', 1450, 740, 0.3]] },
   kill: { group: 'effects', duration: 0.2, gain: 0.25, noise: 0.18, filter: 3800, layers: [['triangle', 220, 760, 0.28]] },
-  explosion: { group: 'effects', duration: 0.62, gain: 0.55, noise: 1, filter: 720, layers: [['sine', 72, 28, 0.45]] },
+  explosion: { group: 'effects', duration: 0.57, gain: 0.49, noise: 0.82, filter: 2450, filterEnd:260, noiseTail:.95, attack:.004, layers: [['sine', 88, 30, 0.45,.98], ['triangle', 187, 52, .15,.54]] },
   dash: { group: 'effects', duration: 0.24, gain: 0.26, noise: 0.52, filter: 1600, layers: [['sawtooth', 130, 520, 0.18]] },
   launchPad: { group: 'effects', duration: 0.34, gain: 0.26, noise: 0.12, filter: 3200, layers: [['sine', 145, 780, 0.3], ['triangle', 290, 1180, 0.16]] },
   speedPad: { group: 'effects', duration: 0.22, gain: 0.23, noise: 0.34, filter: 2600, layers: [['sawtooth', 120, 620, 0.18], ['sine', 340, 920, 0.16]] },
   hazardWarning: { group: 'effects', duration: 0.48, gain: 0.24, noise: 0.08, filter: 2400, layers: [['square', 410, 250, 0.18], ['sine', 205, 145, 0.38]] },
   hazardActive: { group: 'effects', duration: 0.4, gain: 0.3, noise: 0.5, filter: 980, layers: [['sawtooth', 155, 62, 0.32], ['sine', 78, 42, 0.36]] },
   jump: { group: 'effects', duration: 0.13, gain: 0.11, noise: 0.16, filter: 1400, layers: [['sine', 150, 245, 0.12]] },
-  land: { group: 'effects', duration: 0.18, gain: 0.2, noise: 0.58, filter: 420, layers: [['sine', 82, 42, 0.2]] },
-  step: { group: 'effects', duration: 0.095, gain: 0.1, noise: 0.6, filter: 620, layers: [] },
+  land: { group: 'effects', duration: 0.17, gain: 0.2, noise: 0.58, filter: 1120, filterEnd:310, noiseTail:.6, attack:.003, layers: [['sine', 104, 42, 0.26,.93]] },
+  step: { group: 'effects', duration: 0.12, gain: 0.1, noise: 0.68, filter: 1860, filterEnd:410, noiseTail:.52, attack:.003, layers: [['triangle',88,44,.12,.92]] },
   uiClick: { group: 'ui', duration: 0.065, gain: 0.16, noise: 0, layers: [['sine', 520, 690, 0.22]] },
   uiHover: { group: 'ui', duration: 0.04, gain: 0.08, noise: 0, layers: [['sine', 720, 790, 0.15]] },
-  cityDoor: {group:'environment',duration:.62,gain:.21,noise:.32,filter:750,layers:[['triangle',67,122,.35],['sine',125,62,.25]]},
-  cityLift: {group:'environment',duration:.48,gain:.17,noise:.12,filter:1100,layers:[['sine',88,127,.23],['triangle',176,254,.18]]},
+  cityDoor: {group:'environment',duration:.56,gain:.22,noise:.48,filter:1450,filterEnd:350,noiseTail:.94,attack:.007,layers:[['triangle',92,58,.28,.84],['sawtooth',283,99,.13,.34]]},
+  cityLift: {group:'environment',duration:.46,gain:.17,noise:.32,filter:1750,filterEnd:640,noiseTail:.72,attack:.012,layers:[['triangle',122,88,.23,.95],['sine',220,134,.13,.54]]},
   raidCache: {group:'ui',duration:.31,gain:.19,noise:.04,filter:1700,layers:[['sine',495,835,.31],['triangle',320,410,.13]]},
   raidArtifact: {group:'ui',duration:.55,gain:.19,noise:.03,filter:3100,layers:[['sine',310,923,.21],['sine',520,1168,.19],['triangle',1050,1580,.08]]},
   pickup: { group: 'ui', duration: 0.28, gain: 0.18, noise: 0.04, layers: [['sine', 360, 940, 0.24]] },
@@ -73,9 +81,9 @@ const ALIASES = Object.freeze({
   empty: 'dryFire',
   headshot: 'criticalHit',
   impact: 'hit',
-  spawn: 'realityShift',
-  enemyTelegraph: 'shiftWarning',
-  enemyDeath: 'kill',
+  spawn: 'robotArrival',
+  enemyTelegraph: 'robotWarning',
+  enemyDeath: 'robotCollapse',
   momentum: 'momentumRank',
   momentumRankUp: 'momentumRank',
   overdrive: 'overdriveStart',
@@ -195,8 +203,6 @@ export class AudioManager {
     }
     if (this.visibilityTarget?.hidden) return null;
     if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
-    if (this.#active.size >= 48) return null;
-
     const resolvedId = ALIASES[soundId] ?? soundId;
     const preset = SOUND_PRESETS[resolvedId];
     if (!preset) {
@@ -206,26 +212,48 @@ export class AudioManager {
 
     const group = options.group ?? preset.group;
     if (!this.groups[group]) throw new RangeError(`Unknown audio group: ${group}`);
+    // Do not let a crowd's spatial effects starve immediate local feedback.
+    // Loops are admitted independently of local one-shot mute and stay
+    // available for the existing soundscape controls.
+    const important = !options.position || resolvedId==='robotWarning' || resolvedId==='hazardWarning';
+    if (this.#active.size >= (important || preset.loop ? 48 : 36)) return null;
+    if (options.position && !important && !preset.loop) {
+      let copies=0;
+      for(const voice of this.#active) if (voice.id===resolvedId && voice.spatial) copies++;
+      if(copies>=7) return null;
+    }
+    if (!preset.loop && (this.muted || this.volumes.master===0 || this.volumes[group]===0)) return null;
     const start = this.context.currentTime + Math.max(0, Number(options.delay) || 0);
-    const duration = Math.max(0.015, Number(options.duration) || preset.duration);
+    const duration = Math.min(20,Math.max(0.015, Number(options.duration) || preset.duration));
     const variation = options.variation === false ? 0 : (Math.random() * 2 - 1);
     const pitch = Math.max(0.25, Number(options.pitch) || 1) * (1 + variation * 0.035);
     const volume = clamp01(options.volume ?? options.gain ?? 1) * preset.gain * (1 + variation * 0.06);
 
     const output = this.context.createGain();
     output.gain.setValueAtTime(0.0001, start);
-    output.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume), start + Math.min(0.012, duration * 0.15));
+    output.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume), start + Math.min(preset.attack??0.012, duration * 0.15));
     if (!preset.loop) output.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
-    const spatial = this.#connectOutput(output, group, options.position, options);
+    const spatial = this.#connectOutput(output, group, options.position, {
+      ...options, efficientPanning: options.efficientPanning ?? (this.#active.size>12 && !important),
+    });
     const sources = [];
-    for (const [waveform, from, to, layerGain] of preset.layers) {
+    // Keep references to intermediate nodes, so repeatedly playing the same
+    // mechanical cue cannot accumulate a stale connected Web Audio graph.
+    const intermediates=[];
+    for (const [waveform, from, to, layerGain, tail = 1] of preset.layers) {
+      const layerDuration=duration*Math.min(1,Math.max(.15,tail));
       const oscillator = this.context.createOscillator();
       const gain = this.context.createGain();
       oscillator.type = waveform;
       oscillator.frequency.setValueAtTime(Math.max(1, from * pitch), start);
-      oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, to * pitch), start + duration);
+      oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, to * pitch), start + layerDuration);
       gain.gain.value = layerGain;
+      if(tail!==1&&!preset.loop){
+        gain.gain.setValueAtTime(Math.max(.0001,layerGain),start);
+        gain.gain.exponentialRampToValueAtTime(.0001,start+layerDuration);
+      }
+      intermediates.push(gain);
       oscillator.connect(gain);
       gain.connect(output);
       oscillator.start(start);
@@ -239,11 +267,18 @@ export class AudioManager {
       noise.buffer = this.#getNoiseBuffer();
       noise.loop = preset.loop === true;
       noiseGain.gain.value = preset.noise;
+      if(preset.noiseTail&&!preset.loop){
+        noiseGain.gain.setValueAtTime(preset.noise,start);
+        noiseGain.gain.exponentialRampToValueAtTime(.0001,start+duration*preset.noiseTail);
+      }
+      intermediates.push(noiseGain);
       noise.connect(noiseGain);
       if (preset.filter) {
         const filter = this.context.createBiquadFilter();
         filter.type = 'lowpass';
         filter.frequency.setValueAtTime(preset.filter * pitch, start);
+        if(preset.filterEnd&&!preset.loop)filter.frequency.exponentialRampToValueAtTime(preset.filterEnd*pitch,start+duration);
+        intermediates.push(filter);
         noiseGain.connect(filter);
         filter.connect(output);
       } else {
@@ -264,10 +299,14 @@ export class AudioManager {
       if (this.#loops.get(resolvedId) === handle) this.#loops.delete(resolvedId);
       try { output.disconnect(); } catch { /* The output can already be disconnected. */ }
       try { spatial?.disconnect(); } catch { /* The panner can already be disconnected. */ }
+      for (const node of [...sources,...intermediates]) {
+        try { node.disconnect(); } catch { /* Already released. */ }
+      }
     };
     const handle = {
       id: resolvedId,
       group,
+      spatial: Boolean(spatial),
       stop: (fadeSeconds = 0.03) => {
         if (stopped) return false;
         stopped = true;
@@ -559,7 +598,7 @@ export class AudioManager {
       return null;
     }
     const panner = this.context.createPanner();
-    panner.panningModel = 'HRTF';
+    panner.panningModel = options.efficientPanning ? 'equalpower' : 'HRTF';
     panner.distanceModel = 'inverse';
     panner.refDistance = Number(options.refDistance) || 2;
     panner.maxDistance = Number(options.maxDistance) || 70;

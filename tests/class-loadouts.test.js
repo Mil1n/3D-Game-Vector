@@ -21,9 +21,9 @@ function setup() {
 const choose=(player,classId,skillIds=[],level=1,enabled=true)=>player.configureClassLoadout({classId,skillIds},{enabled,level});
 
 test('class tree points derived from level, validates class, prerequisite, duplicates and total budget',()=>{
-  assert.equal(CLASS_SKILLS.length, 9);
+  assert.equal(CLASS_SKILLS.length, 18);
   assert.equal(Object.keys(CLASS_DEFINITIONS).length, 3);
-  assert.deepEqual([1,2,3,4,100,Infinity].map(classSkillBudget),[0,1,1,2,2,0]);
+  assert.deepEqual([1,2,3,4,100,Infinity].map(classSkillBudget),[0,1,1,2,4,0]);
   const all=['runner-overflow','runner-overflow','runner-flow','medic-renewal','bad','runner-recharge'];
   assert.deepEqual(normalizeClassLoadout({classId:'runner',skillIds:all},1).skillIds,[]);
   assert.deepEqual(normalizeClassLoadout({classId:'runner',skillIds:all},2).skillIds,['runner-flow']);
@@ -145,4 +145,33 @@ test('teleport and death cancel active class without recharge; disabled loadouts
   near(player.armor,35);
   near(player.takeDamage(10).healthDamage,3.8);
   player.dispose();
+});
+
+test('THE BREACH skill tiers are bounded, prerequisites and cross-class selections remain validated',()=>{
+  assert.deepEqual([1,2,4,6,8,12,100].map(classSkillBudget),[0,1,2,3,3,4,4]);
+  const all=CLASS_SKILLS.filter(x=>x.classId==='runner').map(x=>x.id);
+  assert.equal(normalizeClassLoadout({classId:'runner',skillIds:all},12).skillIds.length,4);
+  assert.equal(normalizeClassLoadout({classId:'runner',skillIds:['runner-surge','runner-overflow']},12).skillIds.length,0);
+  assert.deepEqual(normalizeClassLoadout({classId:'runner',skillIds:['runner-flow','runner-overflow','runner-surge','medic-vitality']},12).skillIds,['runner-flow','runner-overflow','runner-surge']);
+});
+
+test('high-level perks are real bounded effects and reset preserves base attributes',()=>{
+ const {player,advance}=setup();
+ choose(player,'sentinel',['sentinel-plating','sentinel-reserve','sentinel-fortress','sentinel-lattice'],12);
+ near(player.maxArmor,115);near(player.armor,65);
+ near(player.takeDamage(10).healthDamage,2.5);
+ player.reset();near(player.maxArmor,100);near(player.armor,35);
+ choose(player,'medic',['medic-supplies','medic-renewal','medic-vitality','medic-resilience'],12);
+ near(player.health,115);near(player.maxHealth,115);
+ player.takeDamage(20,null,{bypassArmor:true});near(player.heal(10),14);
+ player.reset();near(player.maxHealth,100);near(player.health,100);
+ choose(player,'runner',['runner-flow','runner-overflow','runner-gyro','runner-surge'],12);
+ assert.ok(player.activateClassAbility()); near(player._classMoveScale(true),1.14*1.30);
+ player.reset();choose(player,'runner',['runner-recharge','runner-dash'],12);
+ near(player.getDashState().duration,1.3*.85);
+ player.reset();choose(player,'sentinel',['sentinel-recharge','sentinel-field'],12);
+ assert.equal(player.activateClassAbility().effectDuration,6);
+ player.reset();choose(player,'medic',['medic-recharge','medic-catalyst'],12);
+ near(player.getClassState().cooldownTotal,22*.8*.9);
+ player.dispose();
 });

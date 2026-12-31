@@ -5,6 +5,8 @@ import './styles/armory.css';
 import './styles/evolution.css';
 import './styles/rebirth.css';
 import './styles/evolution-shell.css';
+import './styles/breach-shell.css';
+import './styles/breach-story.css';
 import { Game } from './core/Game.js';
 
 const canvas = document.querySelector('#game-canvas');

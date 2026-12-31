@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { pickupArt } from '../visuals/modelArt.js';
-import { ENEMY_CONFIGS, EXPEDITION_BOSS_STAGES, enemyArchetype, isEliteEnemy } from '../configs/enemyConfigs.js';
+import { ENEMY_CONFIGS, EXPEDITION_BOSS_STAGES, BREACH_BOSS_SIGNATURES, enemyArchetype, isEliteEnemy } from '../configs/enemyConfigs.js';
 import {
   disposeEnemyVisual,
   ENEMY_GROUND_OFFSET,
@@ -88,6 +88,8 @@ function createProjectilePool(scene, size = 46) {
 
 function createHazardPool(scene, size = 12) {
   const geometry = new THREE.RingGeometry(0.7, 1, 36);
+  const signatureDisk = new THREE.CircleGeometry(1,48);
+  const signatureRing = new THREE.RingGeometry(.4,1,48);
   const items = Array.from({ length: size }, () => {
     const material = new THREE.MeshBasicMaterial({
       color: 0xb56cff,
@@ -101,17 +103,18 @@ function createHazardPool(scene, size = 12) {
     mesh.rotation.x = -Math.PI / 2;
     mesh.visible = false;
     scene.add(mesh);
-    return { mesh, active: false, radius: 2.7, telegraph: 0, duration: 0, tick: 0, damage: 0 };
+    return { mesh, active: false, radius: 2.7, telegraph: 0, duration: 0, tick: 0, damage: 0, innerRadius: 0, signature: null };
   });
-  let cursor = 0;
+  let cursor=0;
   return {
-    geometry,
-    items,
-    next() {
-      const item = items[cursor];
-      cursor = (cursor + 1) % items.length;
-      item.active = true;
-      item.mesh.visible = true;
+    geometry, signatureDisk, signatureRing, items,
+    next(recycleLegacy=false) {
+      // Preserve the historic daily/classic rotation, but a new signature
+      // must always own its warning until arming, cancellation or expiry.
+      const item=recycleLegacy?items[cursor++%items.length]:items.find(zone=>!zone.active);
+      if(!item)return null;
+      item.active=true;item.mesh.visible=true;item.mesh.geometry=geometry;
+      item.innerRadius=0;item.signature=null;item.mesh.rotation.z=0;
       return item;
     },
   };
@@ -176,6 +179,8 @@ export class EnemySystem {
     this.maxAttackers = difficulty === 'easy' ? 2 : difficulty === 'hard' ? 4 : 3;
     this.aiFrozen = false;
     this.expeditionAI = false;
+    this.breachAI = false;
+    this.hazardClock = 0;
     this.disposed = false;
     this.hitReactionIntensity = Number.isFinite(Number(hitReactionIntensity))
       ? THREE.MathUtils.clamp(Number(hitReactionIntensity), 0, 1)
@@ -209,6 +214,10 @@ export class EnemySystem {
     this.expeditionAI = enabled === true;
   }
 
+  setBreachAI(enabled = false) {
+    this.breachAI = enabled === true;
+  }
+
   setDifficulty(difficulty) {
     this.difficulty = difficulty;
     this.maxAttackers = difficulty === 'easy' ? 2 : difficulty === 'hard' ? 4 : 3;
@@ -238,7 +247,7 @@ export class EnemySystem {
     const spawnPosition = position?.clone?.()
       ?? this.arena?.getEnemySpawn?.(this.player.position, this.player.forward)
       ?? new THREE.Vector3((this.random() - 0.5) * 20, 0, (this.random() - 0.5) * 20);
-    const visual = makeEnemyVisual(type, config, { expeditionAI: this.expeditionAI });
+    const visual = makeEnemyVisual(type, config, { expeditionAI: this.expeditionAI || this.breachAI });
     const id = `enemy-${++this.sequence}`;
     const difficultyHealth = this.difficulty === 'hard' ? 1.08 : 1;
     const maxHealth = (config.health ?? (isEliteEnemy(type) ? 650 : enemyArchetype(type) === 'hunter' ? 90 : 120)) * difficultyHealth * (options.healthScale ?? 1);
@@ -276,6 +285,8 @@ export class EnemySystem {
       attackSequence: 0,
       abilityCharges: config.evolution?.charges ?? 0,
       abilityCooldown: 1.0,
+      rechargeCharges: config.breach?.charges ?? 0,
+      rechargeCooldown: 0,
       wardRemaining: 0,
       wardSource: null,
       exposedFor: 0,
@@ -348,9 +359,10 @@ export class EnemySystem {
       }
       enemy.stateTime += dt;
       enemy.attackCooldown = Math.max(0, enemy.attackCooldown - dt);
-      if (this.expeditionAI) {
+      if (this.expeditionAI || this.breachAI) {
         enemy.abilityCooldown = Math.max(0, enemy.abilityCooldown - dt);
         enemy.exposedFor = Math.max(0, enemy.exposedFor - dt);
+        enemy.rechargeCooldown = Math.max(0, enemy.rechargeCooldown - dt);
         enemy.wardRemaining = this.byId.get(enemy.wardSource)?.dead ? 0 : Math.max(0, enemy.wardRemaining - dt);
       }
       enemy.lastSeenAge += dt;
@@ -393,7 +405,8 @@ export class EnemySystem {
       enemy.searchRemaining = perception.searchTime ?? 4;
     }
 
-    if (this.expeditionAI && this.thinkExpeditionSupport(enemy, distance, lineOfSight)) return;
+    if (this.breachAI && this.thinkBreachRecharge(enemy,lineOfSight)) return;
+    if ((this.expeditionAI || this.breachAI) && this.thinkExpeditionSupport(enemy, distance, lineOfSight)) return;
     if (enemyArchetype(enemy.type) === 'hunter') this.thinkHunter(enemy, distance, lineOfSight);
     else if (isEliteEnemy(enemy.type)) this.thinkWarden(enemy, distance, lineOfSight);
     else this.thinkTrooper(enemy, distance, lineOfSight);
@@ -415,6 +428,84 @@ export class EnemySystem {
         enemy.stateTime = 0;
       }
     }
+  }
+
+  thinkBreachRecharge(enemy,visible) {
+    const recharge=enemy.config.breach;
+    if(enemy.pendingAttack?.selfRecharge)return true;
+    if(!recharge || enemy.exposedFor>0 || enemy.rechargeCharges<=0) return false;
+    if(!visible || enemy.pendingAttack || enemy.rechargeCooldown>0 || enemy.attackCooldown>0 || enemy.shield>enemy.maxShield*.35)return false;
+    enemy.target.copy(enemy.root.position);
+    this.beginAttack(enemy,'recharge',recharge.windup);
+    Object.assign(enemy.pendingAttack,{selfRecharge:true,lockMovement:true,interruptDamage:0});
+    enemy.rechargeCharges--;
+    this.eventBus?.emit?.('enemy:signature',{id:enemy.id,type:enemy.type,name:'Перезарядка оболочки',hint:'Прервите заряд щита',duration:recharge.windup,phase:1});
+    return true;
+  }
+
+  cancelBreachAttack(enemy,cause='interrupted') {
+    const attack=enemy.pendingAttack;
+    if(!attack?.signature && !attack?.selfRecharge)return false;
+    for(const zone of attack.zones??[]){zone.active=false;zone.mesh.visible=false;zone.signature=null;}
+    enemy.pendingAttack=null;enemy.telegraph=0;
+    enemy.attackCooldown=Math.max(enemy.attackCooldown,1.65);
+    enemy.exposedFor=Math.max(enemy.exposedFor,1.6);
+    if(attack.selfRecharge)enemy.rechargeCooldown=enemy.config.breach?.rest??7;
+    this.eventBus?.emit?.('enemy:interrupted',{id:enemy.id,type:enemy.type,attack:attack.kind,cause});
+    return true;
+  }
+
+  signatureSurface(point,baseY) {
+    if(!finiteVector(point))return null;
+    if(!this.arena?.getSurfaceHeight)return baseY;
+    const surface=this.arena.getSurfaceHeight(point,{currentY:baseY,above:.8,below:1.0});
+    return Number.isFinite(surface)&&Math.abs(surface-baseY)<.8?surface:null;
+  }
+
+  beginBreachSignature(enemy) {
+    const profile=BREACH_BOSS_SIGNATURES[enemy.type]??BREACH_BOSS_SIGNATURES.warden;
+    const target=this.player.position.clone();
+    const center=profile.pattern==='orbital'?enemy.root.position.clone():target;
+    const baseY=center.y-(profile.pattern==='orbital'?enemy.groundOffset:1);
+    const floor=this.signatureSurface(center,baseY);
+    if(!Number.isFinite(floor))return false;
+    // The pair is oriented across the local encounter; no future target
+    // queries occur after this cast, so its danger areas cannot track.
+    const delta=target.clone().sub(enemy.root.position).setY(0);
+    if(delta.lengthSq()<.01)delta.set(0,0,1);else delta.normalize();
+    const axis=new THREE.Vector3(-delta.z,0,delta.x);
+    const offsets=profile.pattern==='split'
+      ? [axis.clone().multiplyScalar(-3.2),axis.clone().multiplyScalar(3.2)]
+      : profile.pattern==='triad'
+        ? [0,1,2].map(i=>axis.clone().applyAxisAngle(UP,i*Math.PI*2/3).multiplyScalar(3.05))
+        : [new THREE.Vector3()];
+    const positions=[];
+    for(const offset of offsets){
+      const point=center.clone().add(offset);
+      const support=this.signatureSurface(point,floor);
+      if(!Number.isFinite(support))return false;
+      positions.push(point.setY(support+.06));
+    }
+    const available=this.hazards.items.filter(z=>!z.active);
+    if(available.length<positions.length)return false;
+    const cast={nextHitAt:0,ownerId:enemy.id};
+    const zones=[];
+    for(const point of positions){
+      const zone=this.hazards.next();
+      zone.mesh.geometry=profile.shape==='annulus'?this.hazards.signatureRing:this.hazards.signatureDisk;
+      zone.signature=cast;zone.verticalBound=true;zone.armed=false;zone.color=profile.color;
+      zone.mesh.position.copy(point);zone.radius=profile.radius;zone.mesh.scale.setScalar(profile.radius);
+      zone.innerRadius=profile.shape==='annulus'?profile.radius*.4:0;
+      zone.mesh.material.color.set(profile.color);zone.mesh.material.opacity=.26;
+      zone.telegraph=profile.windup+.08;zone.warningDuration=profile.windup;
+      zone.duration=profile.duration;zone.tick=0;zone.damage=profile.damage;
+      zones.push(zone);
+    }
+    this.beginAttack(enemy,'signature',profile.windup);
+    Object.assign(enemy.pendingAttack,{signature:true,zones,profile,lockMovement:true,interruptDamage:0});
+    this.eventBus?.emit?.('enemy:signature',{id:enemy.id,type:enemy.type,name:profile.name,hint:profile.hint,phase:enemy.elitePhase,duration:profile.windup});
+    enemy.target.copy(enemy.root.position);
+    return true;
   }
 
   expeditionAllies(enemy, range) {
@@ -492,6 +583,7 @@ export class EnemySystem {
   }
 
   thinkTrooper(enemy, distance, visible) {
+    if(this.breachAI && enemy.exposedFor>0){enemy.target.copy(enemy.root.position);return;}
     if (!visible && enemy.state !== 'combat' && enemy.state !== 'flank' && enemy.state !== 'takeCover') return;
     const preferred = enemy.config.preferredRange ?? 13;
     if (distance < preferred * 0.55) {
@@ -518,6 +610,7 @@ export class EnemySystem {
   }
 
   thinkHunter(enemy, distance, visible) {
+    if(this.breachAI && enemy.exposedFor>0){enemy.target.copy(enemy.root.position);return;}
     if (!visible && enemy.lastSeenAge > 3) return;
     // Skitter's fantasy retreat animation forms a short readable recovery
     // window; the classic hunter keeps its original movement.
@@ -546,7 +639,9 @@ export class EnemySystem {
     const nextPhase = healthRatio < 0.34 ? 3 : healthRatio < 0.67 ? 2 : 1;
     if (nextPhase !== enemy.elitePhase) {
       enemy.elitePhase = nextPhase;
-      if(this.expeditionAI){
+      if(this.expeditionAI || this.breachAI){
+        this.cancelBreachAttack(enemy,'phase-transition');
+        if(this.breachAI)for(const zone of this.hazards.items)if(zone.signature?.ownerId===enemy.id){zone.active=false;zone.mesh.visible=false;zone.signature=null;}
         this.cancelExpeditionAttack(enemy,'phase-transition');
         enemy.pendingAttack=null;enemy.telegraph=0;enemy.attackSequence=0;
         enemy.attackCooldown=Math.max(enemy.attackCooldown,1.25);enemy.exposedFor=1.25;
@@ -556,6 +651,7 @@ export class EnemySystem {
       this.effects.spawnShiftPulse(enemy.root.position, 9);
       this.eventBus?.emit?.('enemy:elite-phase', { phase: nextPhase, health: enemy.health, maxHealth: enemy.maxHealth, id: enemy.id, type: enemy.type, name: enemy.config.name });
     }
+    if(this.breachAI && (enemy.pendingAttack?.signature || enemy.exposedFor>0)){enemy.target.copy(enemy.root.position);return;}
     if (!visible && enemy.lastSeenAge > 4) {
       enemy.target.copy(this.navigate(enemy, this.player.position, 'hunt'));
       return;
@@ -565,6 +661,16 @@ export class EnemySystem {
     else enemy.target.copy(enemy.root.position);
     if (enemy.attackCooldown <= 0 && enemy.pendingAttack == null) {
       const profile=enemy.config.rift;
+      if(this.breachAI){
+        const special=BREACH_BOSS_SIGNATURES[enemy.type]??BREACH_BOSS_SIGNATURES.warden;
+        const pattern=special.stages[enemy.elitePhase-1];
+        const kind=pattern[enemy.attackSequence++%pattern.length];
+        if(kind==='signature' && visible && this.beginBreachSignature(enemy))return;
+        // An unsupported deck or saturated effect pool must never present an
+        // invisible signature. Use an existing readable attack instead.
+        this.beginAttack(enemy,kind==='hazard'?'hazard':'orbVolley',kind==='hazard'?1.25:Math.max(.7,profile?.windup??.85));
+        return;
+      }
       if(this.expeditionAI){
         // Expedition telegraphs are distinct from the original boss schedule.
         const pattern=EXPEDITION_BOSS_STAGES[enemy.type]?.[enemy.elitePhase-1] ?? EXPEDITION_BOSS_STAGES.warden[enemy.elitePhase-1];
@@ -813,7 +919,7 @@ export class EnemySystem {
     const target=this.player.position.clone();
     const surface=this.arena?.getSurfaceHeight?.(target,{currentY:target.y-1,above:1.6,below:8});
     if(this.arena?.getSurfaceHeight && !Number.isFinite(surface))return false;
-    const warning=this.hazards.items.find(zone=>!zone.active);
+    const warning=this.hazards.next();
     if(!warning)return false;
     const telegraph=1.45;
     const radius=enemy.config.rift?.radius?.[enemy.elitePhase-1]??3.4;
@@ -844,7 +950,17 @@ export class EnemySystem {
     enemy.pendingAttack = null;
     const recoveryDuration = kind === 'melee' ? 0.26 : kind === 'hazard' ? 0.38 : 0.18;
     enemy.visualRecovery = { kind, duration: recoveryDuration, remaining: recoveryDuration };
-    if (this.expeditionAI && attack.support) this.executeExpeditionSupport(enemy,attack);
+    if (this.breachAI && attack.signature) {
+      for(const zone of attack.zones){zone.armed=true;zone.telegraph=.01;}
+      enemy.exposedFor=attack.profile.recovery;enemy.attackCooldown=attack.profile.recovery+.3;
+      this.eventBus?.emit?.('enemy:exposed',{id:enemy.id,type:enemy.type,duration:enemy.exposedFor});
+    } else if(this.breachAI && attack.selfRecharge) {
+      enemy.shield=Math.min(enemy.maxShield,enemy.shield+enemy.config.breach.recharge);
+      this.updateShieldVisual(enemy);
+      enemy.rechargeCooldown=enemy.config.breach.rest;enemy.attackCooldown=1.6;enemy.exposedFor=1.5;
+      this.effects?.spawnShiftPulse?.(enemy.root.position,1.8);
+      this.eventBus?.emit?.('enemy:exposed',{id:enemy.id,type:enemy.type,duration:enemy.exposedFor});
+    } else if ((this.expeditionAI || this.breachAI) && attack.support) this.executeExpeditionSupport(enemy,attack);
     else if (this.expeditionAI && kind==='breach') {
       if(attack.warning){attack.warning.armed=true;attack.warning.telegraph=.01;}
       enemy.exposedFor=1.8;enemy.attackCooldown=2.15;
@@ -860,8 +976,11 @@ export class EnemySystem {
     if (distance <= 2.55 && (this.arena?.hasLineOfSight?.(enemy.root.position, this.player.position) ?? true)) {
       this.player.damage?.(enemy.config.damage ?? 18, { source: enemy.type, position: enemy.root.position, cause: 'Клинки охотника' });
       this.eventBus?.emit?.('combat:player-hit', { damage: enemy.config.damage ?? 18, source: enemy.root.position.clone(), cause: 'Клинки охотника' });
+    } else if(this.breachAI){
+      enemy.exposedFor=enemy.type==='skitter'?.9:.7;
+      this.eventBus?.emit?.('enemy:exposed',{id:enemy.id,type:enemy.type,duration:enemy.exposedFor});
     }
-    enemy.attackCooldown = enemy.config.rift?.rest ?? (this.difficulty === 'hard' ? 0.85 : 1.15);
+    enemy.attackCooldown = Math.max(enemy.exposedFor??0,enemy.config.rift?.rest ?? (this.difficulty === 'hard' ? 0.85 : 1.15));
   }
 
   executeBurst(enemy) {
@@ -891,23 +1010,30 @@ export class EnemySystem {
   }
 
   executeHazard(enemy) {
-    const target = this.player.position.clone().add(this.player.velocity?.clone?.().multiplyScalar(0.45) ?? new THREE.Vector3());
+    const target=this.player.position.clone();
+    if(!this.breachAI)target.add(this.player.velocity?.clone?.().multiplyScalar(0.45) ?? new THREE.Vector3());
     const profile=enemy.config.rift;
-    const surface=profile ? this.arena?.getSurfaceHeight?.(target,{currentY:target.y-1,above:1.6,below:8}) : null;
+    const surface=this.breachAI ? this.signatureSurface(target,target.y-1)
+      : profile ? this.arena?.getSurfaceHeight?.(target,{currentY:target.y-1,above:1.6,below:8}) : null;
     // On new multilevel maps avoid an invisible field over unsupported voids.
-    if(profile && this.arena?.getSurfaceHeight && !Number.isFinite(surface)){
-      enemy.attackCooldown=profile.rest+.7;
+    if((profile||this.breachAI) && this.arena?.getSurfaceHeight && !Number.isFinite(surface)){
+      enemy.attackCooldown=(profile?.rest??1.7)+.7;
       return;
     }
-    const hazard = this.hazards.next();
-    hazard.mesh.position.set(target.x, Number.isFinite(surface) ? surface+.055 : .055, target.z);
-    hazard.verticalBound=Boolean(profile);
+    const hazard = this.hazards.next(!this.breachAI&&!this.expeditionAI);
+    if(!hazard){enemy.attackCooldown=1.2;return;}
+    hazard.mesh.position.set(target.x, Number.isFinite(surface) ? surface+(this.breachAI ? .06 : .055) : .055, target.z);
+    hazard.verticalBound=Boolean(profile)||this.breachAI;
+    if(this.breachAI){
+      hazard.mesh.geometry=this.hazards.signatureDisk;
+      hazard.signature={nextHitAt:0,ownerId:enemy.id};hazard.warningDuration=1.5;
+    }
     hazard.armed=true;
     hazard.color=profile?.hazardColor ?? 0xb56cff;
     hazard.radius = profile?.radius?.[enemy.elitePhase-1] ?? (enemy.elitePhase >= 3 ? 3.8 : 3.1);
     hazard.mesh.scale.setScalar(hazard.radius);
     hazard.mesh.material.color.set(hazard.color);
-    hazard.telegraph = 1.25;
+    hazard.telegraph = this.breachAI?1.5:1.25;
     hazard.duration = profile?.hazardDuration ?? 4.2;
     hazard.tick = 0;
     hazard.damage = enemy.config.hazardDamage ?? 13;
@@ -972,32 +1098,47 @@ export class EnemySystem {
   }
 
   updateHazards(dt) {
+    this.hazardClock+=Math.max(0,dt);
     for (const hazard of this.hazards.items) {
       if (!hazard.active) continue;
-      hazard.mesh.rotation.z += dt * 0.35;
+      if(!hazard.signature && !this.hitReactionReducedMotion)hazard.mesh.rotation.z += dt * 0.35;
       if (hazard.telegraph > 0) {
         hazard.telegraph = hazard.armed===false ? Math.max(.02,hazard.telegraph-dt) : hazard.telegraph-dt;
-        hazard.mesh.material.opacity = 0.18 + Math.sin(hazard.telegraph * 18) * 0.12;
+        hazard.mesh.material.opacity = hazard.signature ? .22+.18*(1-THREE.MathUtils.clamp(hazard.telegraph/hazard.warningDuration,0,1)) : 0.18 + Math.sin(hazard.telegraph * 18) * 0.12;
         if (hazard.telegraph <= 0) {
           hazard.mesh.material.color.set(hazard.verticalBound ? hazard.color : 0xff446f);
           hazard.mesh.material.opacity = 0.55;
-          this.effects.spawnExplosion?.(hazard.mesh.position, hazard.radius, hazard.color ?? 0xb56cff);
+          if(!hazard.signature)this.effects.spawnExplosion?.(hazard.mesh.position, hazard.radius, hazard.color ?? 0xb56cff);
         }
         continue;
       }
       hazard.duration -= dt;
+      if(hazard.duration<=0){hazard.active=false;hazard.mesh.visible=false;hazard.signature=null;continue;}
       hazard.tick -= dt;
-      hazard.mesh.material.opacity = 0.32 + Math.sin(hazard.duration * 9) * 0.11;
+      hazard.mesh.material.opacity = hazard.signature ? .48 : 0.32 + Math.sin(hazard.duration * 9) * 0.11;
       const dx = this.player.position.x - hazard.mesh.position.x;
       const dz = this.player.position.z - hazard.mesh.position.z;
-      if ((!hazard.verticalBound || Math.abs(this.player.position.y-hazard.mesh.position.y)<2.8) && dx * dx + dz * dz <= hazard.radius * hazard.radius && hazard.tick <= 0) {
-        hazard.tick = 0.72;
-        this.player.damage?.(hazard.damage, { source: 'wardenHazard', position: hazard.mesh.position, cause: 'Фазовый разлом' });
-        this.eventBus?.emit?.('combat:player-hit', { damage: hazard.damage, source: hazard.mesh.position.clone(), cause: 'Фазовый разлом' });
+      const radial=dx*dx+dz*dz;
+      const signature=hazard.signature;
+      // The overwhelming majority of active fields are remote from the
+      // player. Avoid two world raycasts for every such field per frame.
+      const cooldownSafe=signature ? this.hazardClock>=signature.nextHitAt : hazard.tick<=0;
+      if(!cooldownSafe || radial>hazard.radius*hazard.radius || radial<hazard.innerRadius*hazard.innerRadius)continue;
+      let deckSafe=!hazard.verticalBound || Math.abs(this.player.position.y-hazard.mesh.position.y)<2.8;
+      if(signature && deckSafe && this.arena?.getSurfaceHeight){
+        const playerFloor=this.signatureSurface(this.player.position,this.player.position.y-1);
+        deckSafe=Number.isFinite(playerFloor)&&Math.abs(playerFloor-(hazard.mesh.position.y-.06))<.8;
       }
-      if (hazard.duration <= 0) {
-        hazard.active = false;
-        hazard.mesh.visible = false;
+      if(signature && deckSafe && this.arena?.hasLineOfSight){
+        const from=this.tempFrom.copy(hazard.mesh.position);from.y+=1;
+        deckSafe=this.arena.hasLineOfSight(from,this.player.position);
+      }
+      if (deckSafe) {
+        hazard.tick = .72;
+        if(signature)signature.nextHitAt=this.hazardClock+.85;
+        const cause=signature?'Резонанс хранителя':'Фазовый разлом';
+        this.player.damage?.(hazard.damage, { source: 'wardenHazard', position: hazard.mesh.position, cause });
+        this.eventBus?.emit?.('combat:player-hit', { damage: hazard.damage, source: hazard.mesh.position.clone(), cause });
       }
     }
   }
@@ -1045,7 +1186,7 @@ export class EnemySystem {
   }
 
   assignAttackTokens() {
-    if(this.expeditionAI)for(const enemy of this.enemies)enemy.hasAttackToken=false;
+    if(this.expeditionAI||this.breachAI)for(const enemy of this.enemies)enemy.hasAttackToken=false;
     const candidates = this.enemies
       .filter((enemy) => !enemy.dead && !isEliteEnemy(enemy.type) && ['combat', 'flank', 'takeCover'].includes(enemy.state))
       .sort((a, b) => a.root.position.distanceToSquared(this.player.position) - b.root.position.distanceToSquared(this.player.position));
@@ -1162,12 +1303,17 @@ export class EnemySystem {
   damage(enemyOrId, amount, context = {}) {
     const enemy = typeof enemyOrId === 'string' ? this.byId.get(enemyOrId) : enemyOrId;
     if (!enemy || enemy.dead || !Number.isFinite(amount) || amount <= 0) return { applied: 0, killed: false };
-    if(this.expeditionAI && enemy.pendingAttack && (enemy.pendingAttack.support || enemy.pendingAttack.kind==='breach')){
+    if(this.breachAI && (enemy.pendingAttack?.signature || enemy.pendingAttack?.selfRecharge)){
+      const attack=enemy.pendingAttack;
+      attack.interruptDamage+=amount;
+      if(attack.interruptDamage>=(attack.profile?.interrupt??24))this.cancelBreachAttack(enemy);
+    }
+    if((this.expeditionAI||this.breachAI) && enemy.pendingAttack && (enemy.pendingAttack.support || enemy.pendingAttack.kind==='breach')){
       enemy.pendingAttack.interruptDamage=(enemy.pendingAttack.interruptDamage??0)+amount;
       if(enemy.pendingAttack.interruptDamage>=(enemy.pendingAttack.support?22:95))this.cancelExpeditionAttack(enemy);
     }
     let remaining = amount;
-    if(this.expeditionAI && enemy.wardRemaining>0 && this.byId.get(enemy.wardSource)?.dead===false)remaining*=.8;
+    if((this.expeditionAI||this.breachAI) && enemy.wardRemaining>0 && this.byId.get(enemy.wardSource)?.dead===false)remaining*=.8;
     let absorbed = 0;
     if (enemy.shield > 0) {
       absorbed = Math.min(enemy.shield, remaining);
@@ -1176,9 +1322,9 @@ export class EnemySystem {
       this.updateShieldVisual(enemy);
       this.effects.spawnImpact(context.point ?? enemy.root.position, context.direction?.clone?.().negate?.() ?? UP, 0xb56cff, 7);
     }
-    const healthDamage=remaining*(this.expeditionAI&&enemy.exposedFor>0?1.25:1);
+    const healthDamage=remaining*((this.expeditionAI||this.breachAI)&&enemy.exposedFor>0?1.25:1);
     if (remaining > 0) enemy.health -= healthDamage;
-    const applied=this.expeditionAI?absorbed+healthDamage:amount;
+    const applied=(this.expeditionAI||this.breachAI)?absorbed+healthDamage:amount;
     this.setState(enemy, 'combat');
     enemy.lastKnown.copy(this.player.position);
     const killed = enemy.health <= 0;
@@ -1189,9 +1335,11 @@ export class EnemySystem {
   }
 
   kill(enemy, context = {}) {
-    if(this.expeditionAI){
+    if(this.expeditionAI||this.breachAI){
+      this.cancelBreachAttack(enemy,'destroyed');
       this.cancelExpeditionAttack(enemy,'destroyed');
       for(const ally of this.enemies)if(ally.wardSource===enemy.id){ally.wardRemaining=0;ally.wardSource=null;}
+      for(const zone of this.hazards.items)if(zone.signature?.ownerId===enemy.id){zone.active=false;zone.mesh.visible=false;zone.signature=null;}
     }
     enemy.dead = true;
     enemy.state = 'dead';
@@ -1307,6 +1455,7 @@ export class EnemySystem {
     for (const hazard of this.hazards.items) {
       hazard.active = false;
       hazard.mesh.visible = false;
+      hazard.signature=null;hazard.innerRadius=0;hazard.mesh.geometry=this.hazards.geometry;
     }
     for (const pickup of this.pickups.items) {
       pickup.active = false;
@@ -1314,6 +1463,7 @@ export class EnemySystem {
     }
     this.aiFrozen = false;
     this.expeditionAI = false;
+    this.breachAI = false;this.hazardClock=0;
   }
 
   dispose() {
@@ -1331,7 +1481,7 @@ export class EnemySystem {
       this.scene.remove(hazard.mesh);
       hazard.mesh.material.dispose();
     }
-    this.hazards.geometry.dispose();
+    this.hazards.geometry.dispose();this.hazards.signatureDisk.dispose();this.hazards.signatureRing.dispose();
     for (const pickup of this.pickups.items) {
       this.scene.remove(pickup.mesh);
       pickup.mesh.material.dispose();

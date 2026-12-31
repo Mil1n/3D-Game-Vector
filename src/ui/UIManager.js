@@ -9,7 +9,7 @@ import { ArmoryView } from './ArmoryView.js';
 import { getArmoryState } from '../core/armoryEconomy.js';
 import { CLASS_DEFINITIONS, CLASS_ORDER, CLASS_SKILLS, classSkillBudget, normalizeClassLoadout } from '../configs/classConfigs.js';
 import { LevelEditor } from './LevelEditor.js';
-import { CAMPAIGN_CHAPTERS, getCampaignChapter, isCampaignChapterUnlocked, getNextCampaignChapter } from '../configs/campaignConfigs.js';
+import { CAMPAIGN_CHAPTERS, CAMPAIGN_EPILOGUE, CAMPAIGN_ART, isCampaignComplete, getCampaignChapter, isCampaignChapterUnlocked, getNextCampaignChapter } from '../configs/campaignConfigs.js';
 import {blankTrack,encodeTrack,decodeTrack,reachableTrack,startTrack,walkTrack,sampleTrack,START,FINISH} from './TrackWorkshop.js';
 import { CONFIG_PRESETS } from '../core/SettingsManager.js';
 const DIFFICULTIES = {
@@ -58,9 +58,9 @@ const RIFT_MAPS = Object.freeze(['night-city','night-district','iron-foundry','f
 const MODES = Object.freeze({
   raid:{label:'Рейд',badge:'REBIRTH',description:'Исследуйте город, соберите ресурсный груз и эвакуируйтесь.',glyph:'⬡'},
   expedition: { label: 'Экспедиция', badge: 'EVOLUTION', description: 'Разведка, выбор маршрута и эвакуация с новым кодом операции.', glyph: '✧' },
-  story: { label: 'Сюжет', badge: 'OVERDRIVE', description: 'Четыре главы, связанная история и финал.', glyph: '◈' },
+  story: { label: 'Сюжет', badge: 'THE BREACH', description: 'Пять глав, интерактивные сцены и финальная операция.', glyph: '◈' },
   'boss-rush': { label: 'Арена боссов', badge: 'Боссы', description: 'Четыре последовательных испытания.', glyph: '✦' },
-  endless: { label: 'Бесконечность', badge: 'Рекорд', description: 'Зачищайте всё более трудные волны без таймера.', glyph: '∞' },
+  endless: { label: 'Бесконечность', badge: 'Рекорд', description: 'Разные составы волн, контуры риска с бонусами, страж каждые пять раундов.', glyph: '∞' },
   run: { label: 'Прогон', badge: 'Классика', description: 'Стабилизируйте узлы и завершайте этапы комплекса.', glyph: '◈' },
   tutorial: { label: 'Обучение', badge: 'Начало', description: 'Освойте базовые системы в коротком протоколе.', glyph: '◇' },
   practice: { label: 'Практика', badge: 'Свободно', description: 'Изучите движение и окружение в своём темпе.', glyph: '⌗' },
@@ -296,10 +296,35 @@ export class UIManager {
       `<button class="map-option" type="button" role="radio" data-action="map" data-value="${id}" aria-checked="${id === this.mapId}" tabindex="${id === this.mapId ? 0 : -1}"><span class="map-artbox"><img class="sector-photo" src="${id==='night-city'?'./rebirth-worlds/':RIFT_MAPS.includes(id)?'./evolution-worlds/':'./detail-worlds/'}${id}.webp" alt="" decoding="async" loading="lazy"><small class="map-code">${escapeHTML(map.code)}</small></span><b>${escapeHTML(map.label)}</b><span>${escapeHTML(map.detail)}</span></button>`).join('');
     const modeButtons = Object.entries(MODES).filter(([id]) => id !== 'daily').map(([id, mode]) => `<button class="mode-option" type="button" data-action="mode" data-value="${id}" aria-pressed="${id === this.selectedMode}"><span class="mode-glyph" aria-hidden="true">${mode.glyph}</span><span class="mode-copy"><b>${id === 'tutorial' && tutorialCompleted ? 'Повторить обучение' : mode.label}</b><small>${mode.description}</small></span><span class="mode-badge">${mode.badge}</span></button>`).join('');
     const daily = this._dailyChallenge();
+    const chapterCount=CAMPAIGN_CHAPTERS.length;
+    const finished=new Set(Array.isArray(progression.campaignCompleted)?progression.campaignCompleted:[]);
+    const campaignDone=CAMPAIGN_CHAPTERS.filter(ch=>finished.has(ch.id)).length;
+    const chapterProgress=Math.round(campaignDone/Math.max(1,chapterCount)*100);
     this._showScreen(`<main class="menu-screen menu-screen--v2" aria-labelledby="main-menu-title">
       <div class="menu-wrap">
-        <header class="menu-topbar"><div class="menu-wordmark" aria-label="Vector Null"><span class="brand-sign">V<span>//</span>N</span><span class="brand-title">Vector<span>//</span>Null<small>Командный центр · v${GAME_CONFIG.version}</small></span></div><div class="menu-top-actions"><span class="system-status"><i></i><span>Локальный профиль</span></span><button class="armory-menu-button" type="button" data-action="armory" aria-label="Арсенал и баланс игровых монет"><span aria-hidden="true">◈</span><b>${formatInteger(armory.coins)}</b><small>МОНЕТЫ</small></button><button class="icon-button" type="button" data-action="settings" aria-label="Настройки" title="Настройки">⚙</button><button class="icon-button" type="button" data-action="fullscreen" aria-label="Полноэкранный режим" title="Полный экран">⛶</button></div></header>
-        <section class="mission-banner rebirth-banner"><div class="banner-copy"><span class="menu-kicker"><i></i> ARMORY // DISTRICT WORKS</span><h1 id="main-menu-title">Собери.<br><span>Свой стиль.</span></h1><p>Каждый уничтоженный робот — одна игровая монета. Кейс за 50 монет без повторов, новые облики, целые городские районы и обновлённые роботы.</p><div class="evolution-banner-actions"><button type="button" class="button-compact" data-action="case">Кейсы · 50 монет →</button><button type="button" class="profile-link" data-action="armory">Магазин скинов</button><button type="button" class="profile-link" data-action="raid">В рейд</button></div></div><div class="banner-art evolution-banner-art"><img src="./rebirth-worlds/night-city.webp" alt="" decoding="async" fetchpriority="high"></div><div class="banner-caption"><b>DISTRICT WORKS</b><span>v${GAME_CONFIG.version}</span></div></section>
+        <header class="menu-topbar"><div class="menu-wordmark" aria-label="Vector Null"><span class="brand-sign">V<span>//</span>N</span><span class="brand-title">Vector<span>//</span>Null<small>Командный центр · ${GAME_CONFIG.version}</small></span></div><div class="menu-top-actions"><span class="system-status"><i></i><span>Локальный профиль</span></span><button class="armory-menu-button" type="button" data-action="armory" aria-label="Арсенал и баланс игровых монет"><span aria-hidden="true">◈</span><b>${formatInteger(armory.coins)}</b><small>МОНЕТЫ</small></button><button class="icon-button" type="button" data-action="settings" aria-label="Настройки" title="Настройки">⚙</button><button class="icon-button" type="button" data-action="fullscreen" aria-label="Полноэкранный режим" title="Полный экран">⛶</button></div></header>
+        <section class="mission-banner breach-banner" aria-label="THE BREACH — главное меню">
+          <div class="banner-art breach-banner-art"><img src="./rebirth-worlds/night-city.webp" alt="" decoding="async" fetchpriority="high"></div>
+          <div class="breach-rift-mark" aria-hidden="true"><i></i><i></i><i></i><span>07 / RIFT</span></div>
+          <div class="banner-copy breach-copy">
+            <span class="breach-edition"><i></i> VECTOR//NULL <b>1.0</b> <span>ПОЛНОЦЕННЫЙ РЕЛИЗ</span></span>
+            <h1 id="main-menu-title">THE <span>BREACH</span><small>ПРОТОКОЛ ПОСЛЕДНЕГО РАССВЕТА</small></h1>
+            <p>Разлом уже внутри комплекса. Выясните, кто удерживает цикл, пройдите через изменившиеся миры и доведите операцию до конца.</p>
+            <div class="breach-actions"><button type="button" class="breach-primary" data-action="campaign"><span>Сюжетная кампания</span><b>→</b></button><button type="button" class="breach-secondary" data-action="mode" data-value="endless" aria-pressed="${this.selectedMode==='endless'}">Бесконечность ∞</button><button type="button" class="breach-secondary" data-action="case">Кейсы · 50 монет</button></div>
+          </div>
+          <aside class="breach-status" aria-label="Прогресс кампании">
+            <span>ОПЕРАЦИЯ // 07</span><strong>${campaignDone}<small> / ${chapterCount}</small></strong><p>Глав завершено</p>
+            <div class="breach-track" role="progressbar" aria-label="Прогресс кампании" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${chapterProgress}"><i style="width:${chapterProgress}%"></i></div>
+            <small>Локальные сохранения · 8 миров</small>
+          </aside>
+          <div class="breach-file-mark" aria-hidden="true">VN / 001 <span>◆</span> СИГНАЛ ПРИНЯТ</div>
+        </section>
+        <section class="breach-quick" aria-label="Быстрые действия">
+          <button type="button" data-action="raid"><span class="breach-quick-icon" aria-hidden="true">⬡</span><span><b>Рейд в Night City</b><small>Город, добыча и эвакуация</small></span><i>→</i></button>
+          <button type="button" data-action="expeditions"><span class="breach-quick-icon" aria-hidden="true">✧</span><span><b>Экспедиции</b><small>Маршруты и хранители</small></span><i>→</i></button>
+          <button type="button" data-action="progression"><span class="breach-quick-icon" aria-hidden="true">◈</span><span><b>Путь оператора</b><small>Прогресс, награды и облики</small></span><i>→</i></button>
+          <button type="button" data-action="armory"><span class="breach-quick-icon" aria-hidden="true">✦</span><span><b>Арсенал</b><small>${formatInteger(armory.coins)} монет · коллекция</small></span><i>→</i></button>
+        </section>
         <p class="desktop-input-notice">FPS рассчитан на клавиатуру и мышь. На сенсорном экране доступна мастерская трасс.</p>
         <div class="menu-columns"><section class="menu-config">
           <div class="menu-section-heading"><div><span class="section-index">01</span><h2>Выберите режим</h2></div><span>Свой способ исследовать комплекс</span></div>
@@ -317,7 +342,7 @@ export class UIManager {
           <section class="daily-card"><span class="daily-card__mark" aria-hidden="true">✳</span><div><span>Дневное задание · UTC</span><h3>${escapeHTML(daily.date)}</h3><p>${escapeHTML(daily.details)}</p></div><button type="button" data-action="mode" data-value="daily" aria-pressed="${this.selectedMode === 'daily'}" class="daily-button">Выбрать задание <span>→</span></button></section>
           <section class="profile-card profile-card--v2" aria-label="Профиль оператора"><div class="profile-card__header"><span>Профиль оператора</span><b>VN-${escapeHTML(String(this.profile?.id ?? '071').slice(-3).toUpperCase())}</b></div><div class="profile-summary"><div class="level-orbit"><span>${formatInteger(progression.level ?? this.profile?.level ?? 1)}</span><small>уровень</small></div><dl class="profile-metrics"><div><dt>Успешные сеансы</dt><dd>${formatInteger(stats.wins)}</dd></div><div><dt>Лучший счёт</dt><dd>${formatInteger(stats.bestScore)}</dd></div></dl></div>${this._selectedBadgeNames().length ? `<div class="profile-badges">${this._selectedBadgeNames().map(name => `<span>${escapeHTML(name)}</span>`).join('')}</div>` : ''}<button class="profile-link" type="button" data-action="progression">Прогресс и облик <span>→</span></button></section>
         </aside></div>
-        <nav class="menu-utility" aria-label="Дополнительные разделы"><button type="button" data-action="customization"><span class="utility-icon" aria-hidden="true">✦</span><span><b>Мастерская</b><small>Эмблемы и подсветка</small></span><i>→</i></button><button type="button" data-action="inventory"><span class="utility-icon" aria-hidden="true">⬡</span><span><b>Инвентарь рейдов</b><small>Ресурсы и находки</small></span><i>→</i></button><button type="button" data-action="expeditions"><span class="utility-icon" aria-hidden="true">✧</span><span><b>Экспедиции</b><small>Два маршрута и разные задачи</small></span><i>→</i></button><button type="button" data-action="contracts"><span class="utility-icon" aria-hidden="true">⬡</span><span><b>Контракты</b><small>Дневные награды и печати</small></span><i>→</i></button><button type="button" data-action="model-gallery"><span class="utility-icon" aria-hidden="true">◇</span><span><b>Атлас комплекса</b><small>Коллекция 3D-моделей</small></span><i>→</i></button><button type="button" data-action="campaign"><span class="utility-icon" aria-hidden="true">◈</span><span><b>Хроника Разлома</b><small>Сюжетная кампания</small></span><i>→</i></button><button type="button" data-action="classes"><span class="utility-icon" aria-hidden="true">⌁</span><span><b>Классы оператора</b><small>Дерево навыков</small></span><i>→</i></button><button type="button" data-action="level-editor"><span class="utility-icon" aria-hidden="true">▦</span><span><b>Редактор уровней</b><small>Своя 3D-арена</small></span><i>→</i></button><button type="button" data-action="track-workshop"><span class="utility-icon" aria-hidden="true">⌘</span><span><b>Мастерская трасс</b><small>Своя логическая трасса без боя</small></span><i>→</i></button><button type="button" data-action="achievements"><span class="utility-icon" aria-hidden="true">◈</span><span><b>Достижения</b><small>Ваши открытия</small></span><i>→</i></button><button type="button" data-action="statistics"><span class="utility-icon" aria-hidden="true">▥</span><span><b>Статистика</b><small>Архив результатов</small></span><i>→</i></button><button type="button" data-action="controls"><span class="utility-icon" aria-hidden="true">⌨</span><span><b>Управление</b><small>Клавиши и доступность</small></span><i>→</i></button></nav>
+        <nav class="menu-utility" aria-label="Дополнительные разделы"><button type="button" data-action="customization"><span class="utility-icon" aria-hidden="true">✦</span><span><b>Мастерская</b><small>Эмблемы и подсветка</small></span><i>→</i></button><button type="button" data-action="inventory"><span class="utility-icon" aria-hidden="true">⬡</span><span><b>Инвентарь рейдов</b><small>Ресурсы и находки</small></span><i>→</i></button><button type="button" data-action="contracts"><span class="utility-icon" aria-hidden="true">⬡</span><span><b>Контракты</b><small>Дневные награды и печати</small></span><i>→</i></button><button type="button" data-action="model-gallery"><span class="utility-icon" aria-hidden="true">◇</span><span><b>Атлас комплекса</b><small>Коллекция 3D-моделей</small></span><i>→</i></button><button type="button" data-action="classes"><span class="utility-icon" aria-hidden="true">⌁</span><span><b>Классы оператора</b><small>Дерево навыков</small></span><i>→</i></button><button type="button" data-action="level-editor"><span class="utility-icon" aria-hidden="true">▦</span><span><b>Редактор уровней</b><small>Своя 3D-арена</small></span><i>→</i></button><button type="button" data-action="track-workshop"><span class="utility-icon" aria-hidden="true">⌘</span><span><b>Мастерская трасс</b><small>Своя логическая трасса без боя</small></span><i>→</i></button><button type="button" data-action="achievements"><span class="utility-icon" aria-hidden="true">◈</span><span><b>Достижения</b><small>Ваши открытия</small></span><i>→</i></button><button type="button" data-action="statistics"><span class="utility-icon" aria-hidden="true">▥</span><span><b>Статистика</b><small>Архив результатов</small></span><i>→</i></button><button type="button" data-action="controls"><span class="utility-icon" aria-hidden="true">⌨</span><span><b>Управление</b><small>Клавиши и доступность</small></span><i>→</i></button></nav>
         <footer class="menu-footer"><span>Vector//Null · командный центр</span><span>Данные хранятся на устройстве</span></footer>
       </div>
     </main>`, 'main-menu');
@@ -381,7 +406,7 @@ export class UIManager {
     const data = typeof info === 'string' ? { mode: info } : info ?? {};
     this.modeInfo = { ...data };
     this.storyLineKey=null;this.storyLineUntil=0;
-    if(this.hudState){this.hudState.rift=null;this.hudState.raid=null;this.hudState.cityInteract=null;this.hudState.storyTransmission=null;this.hudState.classState=null;this.hudState.wallRunning=undefined;this.hudState.doubleJumpAvailable=undefined;}
+    if(this.hudState){this.hudState.rift=null;this.hudState.raid=null;this.hudState.cityInteract=null;this.hudState.storyTransmission=null;this.hudState.storyEvidence=null;this.hudState.storyGuardiansTotal=0;this.hudState.classState=null;this.hudState.wallRunning=undefined;this.hudState.doubleJumpAvailable=undefined;}
     this._renderRiftHUD({});
     if (this.root?.dataset) {
       const mode = data.mode === 'normal' ? 'run' : data.mode;
@@ -429,9 +454,12 @@ export class UIManager {
     this._setText('mode-label', info.modeLabel ?? info.label ?? MODE_LABEL(mode));
     const details = [];
     if (info.chapterTitle) details.push(info.chapterTitle);
+    if(mode==='story'&&typeof info.storyEvidence==='boolean') details.push(info.storyEvidence?'Архив 1/1':'Архив 0/1');
+    if(mode==='story'&&Number(info.storyGuardiansTotal)>1) details.push(`Печати ${formatInteger(info.storyGuardiansCompleted)}/${formatInteger(info.storyGuardiansTotal)}`);
     if(mode==='raid'&&info.raid){const r=info.raid;details.push(`Груз ${formatInteger(r.carried)}/${formatInteger(r.required)} · ${r.exitsOpen?'Выход открыт':'Тайники '+formatInteger(r.cachesCollected)+'/'+formatInteger(r.requiredCaches??3)}`);}
     if(mode==='expedition'&&info.expedition){const e=info.expedition;details.push(`Этап ${formatInteger(e.completed)}/${formatInteger(e.total)}`);if(e.branch)details.push(e.branch==='archive'?'Архив':'Резонанс');}
-    if (info.scenarioName) details.push(info.scenarioName);
+    if (info.scenarioName && mode!=='endless') details.push(info.scenarioName);
+    if(mode==='endless'){if(info.endlessStyle)details.push(info.endlessStyle);if(Number.isFinite(info.endlessSeed))details.push('Код '+info.endlessSeed);if(Number(info.endlessBonusCount)>0)details.push('Бонусы '+formatInteger(info.endlessBonusCount));}
     if (info.dailyDate && mode === 'daily') details.push(info.dailyDate + ' UTC');
     if (mode === 'trial' && Number.isFinite(Number(info.checkpointCount)) && Number(info.checkpointCount) > 0) details.push(`Точки: ${formatInteger(info.checkpointsCompleted)}/${formatInteger(info.checkpointCount)}`);
     if (['survival','endless','boss-rush'].includes(mode) && Number.isFinite(Number(info.wave))) details.push(`Волна ${formatInteger(info.wave)}`);
@@ -462,9 +490,9 @@ export class UIManager {
     panel.hidden=!rift || typeof rift !== 'object';
     if(panel.hidden)return;
     const total = Math.max(0, finite(rift.total));
-    this._setText('rift-district',[String(rift.district??'РАЗЛОМ'),total>0?`Тайники ${formatInteger(rift.discovered)}/${formatInteger(total)}`:''].filter(Boolean).join(' · '));
+    this._setText('rift-district',[String(rift.district??'РАЗЛОМ'),rift.weather?.label?String(rift.weather.label):'',total>0?`Тайники ${formatInteger(rift.discovered)}/${formatInteger(total)}`:''].filter(Boolean).join(' · '));
     this._setText('rift-title',rift.eventName?[String(rift.eventName),Number.isFinite(Number(rift.remaining)) && Number(rift.remaining)>0?`${Math.ceil(Number(rift.remaining))} с`:''].filter(Boolean).join(' · '):'Сектор стабилен');
-    this._setText('rift-detail',[rift.detail,Number(rift.combo)>0?`Связки: ${formatInteger(rift.combo)}`:null].filter(v=>typeof v==='string'&&v).join(' · '));
+    this._setText('rift-detail',[rift.eventGoal||rift.detail,Number(rift.completedEvents)>0?`События: ${formatInteger(rift.completedEvents)}`:null,Number(rift.combo)>0?`Связки: ${formatInteger(rift.combo)}`:null].filter(v=>typeof v==='string'&&v).join(' · '));
   }
 
   showHUD() {
@@ -667,9 +695,10 @@ export class UIManager {
     this.options = Array.isArray(options) ? options.slice(0, 3) : [];
     const cards = this.options.length ? this.options.map((option, index) => this._upgradeCard(option, index)).join('')
       : `<div class="empty-state"><b>Каталог не отвечает</b><p>Продолжение будет возобновлено после синхронизации с директором.</p></div>`;
+    const endless=this.options[0]?.kind==='endless-contract';
     this._showScreen(`<section class="overlay-screen overlay-screen--upgrade" role="dialog" aria-modal="true" aria-labelledby="upgrade-title"><div class="upgrade-aura" aria-hidden="true"></div><article class="upgrade-panel">
-      <header class="upgrade-header"><p class="eyebrow">СИНХРОНИЗАЦИЯ // ВЫБОР МОДУЛЯ</p><h1 id="upgrade-title">Перенаправьте вектор</h1><p>Выберите один модуль. Его эффект сохранится до конца забега.</p></header>
-      <div class="upgrade-grid">${cards}</div><footer class="upgrade-footer"><span>Время комплекса замедлено</span><span>Клавиши 1—3 выбирают модуль</span></footer>
+      <header class="upgrade-header"><p class="eyebrow">${endless?'ПЕРЕДЫШКА // НАТИСК':'СИНХРОНИЗАЦИЯ // ВЫБОР МОДУЛЯ'}</p><h1 id="upgrade-title">${endless?'Выберите следующий контур':'Перенаправьте вектор'}</h1><p>${endless?'Выберите риск и бонус следующей волны. Если предложен модуль, он останется до конца забега.':'Выберите один модуль. Его эффект сохранится до конца забега.'}</p></header>
+      <div class="upgrade-grid">${cards}</div><footer class="upgrade-footer"><span>Время комплекса остановлено</span><span>Клавиши 1—3 выбирают ${endless?'контур':'модуль'}</span></footer>
     </article></section>`, 'upgrade');
   }
 
@@ -703,15 +732,24 @@ export class UIManager {
     const storyChapter = mode === 'story' ? getCampaignChapter(stats.chapterId ?? this.modeInfo?.chapterId) : null;
     const nextChapter = storyChapter && victory && stats.recordEligible !== false ? getNextCampaignChapter(storyChapter.id) : null;
     const nextUnlocked = nextChapter && isCampaignChapterUnlocked(nextChapter.id,this.profile?.progression?.campaignCompleted);
-    if (storyChapter) detail.unshift(storyChapter.title);
+    if (storyChapter) {
+      detail.unshift(storyChapter.title);
+      extraMetrics.push(metric('Запись архива',stats.storyEvidence?'1/1':'0/1'));
+      if(Number(stats.storyGuardiansTotal)>1)extraMetrics.push(metric('Печати',`${formatInteger(stats.storyGuardiansCompleted)}/${formatInteger(stats.storyGuardiansTotal)}`));
+    }
+    const showEnding=Boolean(storyChapter&&!getNextCampaignChapter(storyChapter.id)&&victory&&stats.recordEligible!==false&&isCampaignComplete(this.profile?.progression?.campaignCompleted));
+    const storyRecord=storyChapter&&stats.storyEvidence?storyChapter.archive:null;
     if (['boss-rush','endless'].includes(mode)) extraMetrics.push(metric('Завершено раундов', formatInteger(stats.roundsCompleted)));
+    if(mode==='endless'&&Number.isFinite(stats.endlessBonusCount)){extraMetrics.push(metric('Бонусные контуры',formatInteger(stats.endlessBonusCount)),metric('Бонусные очки','+'+formatInteger(stats.endlessBonusScore)));if(Number.isFinite(stats.endlessSeed))detail.push('Код '+stats.endlessSeed);}
     this._showScreen(`<main class="results-screen results-screen--v2 results-screen--${victory ? 'victory' : 'defeat'}" aria-labelledby="results-title"><div class="results-sigil" aria-hidden="true"><i></i><i></i><i></i></div><section class="results-panel">
       <header class="results-header"><span class="result-status"><i></i>${stats.newBest ? 'Новый личный рекорд' : victory ? 'Протокол выполнен' : 'Сеанс завершён'}</span><h1 id="results-title">${victory ? 'Успешное завершение' : 'Сеанс прерван'}</h1><p class="result-mode">${escapeHTML(modeName)}</p><p>${escapeHTML(detail.filter(Boolean).join(' · ') || (victory ? 'Результаты сеанса получены.' : 'Сводка текущего сеанса.'))}</p></header>
       <div class="result-score"><span>${primaryLabel}</span><strong>${primaryValue}</strong><small>${['expedition','raid'].includes(mode)?'ОТДЕЛЬНЫЙ РЕКОРД':`+${formatInteger(stats.xp ?? stats.xpEarned)} XP`}</small></div>
       <dl class="results-grid">${metric('Время прохождения', formatDuration(stats.duration ?? stats.time))}${metric('Ликвидации', formatInteger(stats.kills))}${metric('Точность', `${clamp(accuracy, 0, 100).toFixed(1)}%`)}${metric('Получено урона', formatInteger(stats.damageTaken))}${metric('Лучшая серия', `×${Math.max(1, finite(stats.bestCombo, 1)).toFixed(finite(stats.bestCombo, 1) % 1 ? 1 : 0)}`)}${metric('Лучший стиль', escapeHTML(stats.bestStyleRank ?? 'D'))}${metric('Очки стиля', formatInteger(stats.styleScore))}${metric('Overdrive', `${formatInteger(stats.overdriveActivations)} запусков / ${finite(stats.overdriveTime).toFixed(1)} с`)}${extraMetrics.join('')}</dl>
       <section class="result-upgrades"><h2>Модули сеанса</h2><div>${upgrades.length ? upgrades.map((upgrade) => `<span>${escapeHTML(upgrade.name ?? upgrade.title ?? upgrade)}</span>`).join('') : '<span class="is-muted">Модули не установлены</span>'}</div></section>
-      ${Array.isArray(stats.contractsAwarded)&&stats.contractsAwarded.length?`<section class="result-upgrades"><h2>Награды контрактов</h2><div>${stats.contractsAwarded.map(a=>`<span>${escapeHTML(a.name??a.id??'Контракт завершён')}</span>`).join('')}</div></section>`:''}
-      <div class="results-actions">${storyChapter && victory ? `<p class="story-result">${escapeHTML(storyChapter.dialogue.complete.speaker)}: ${escapeHTML(storyChapter.dialogue.complete.text)}</p>` : ''}${nextUnlocked ? `<button class="launch-button" type="button" data-action="campaign-chapter" data-value="${escapeHTML(nextChapter.id)}"><span>Следующая глава</span><b>→</b></button>` : ''}<button class="launch-button" type="button" data-action="restart" autofocus><span>Повторить режим</span><b aria-hidden="true">→</b></button><button class="profile-link" type="button" data-action="case">Кейсы и монеты · ${formatInteger(getArmoryState(this.profile??{}).coins)} ◈</button><button class="profile-link" type="button" data-action="armory">Магазин скинов</button><button class="profile-link" type="button" data-action="menu">В главное меню</button></div>
+      ${Array.isArray(stats.contractsAwarded)&&stats.contractsAwarded.length?`<section class="result-upgrades"><h2>Награды контрактов и досье</h2><div>${stats.contractsAwarded.map(a=>`<span>${escapeHTML(a.name??a.id??'Контракт завершён')}</span>`).join('')}</div></section>`:''}
+      ${storyRecord? `<section class="story-record"><span class="story-kicker">${escapeHTML(storyRecord.title)}</span><p>${escapeHTML(storyRecord.text)}</p></section>`:''}
+      <div class="results-actions">${storyChapter && victory ? `<p class="story-result">${escapeHTML(storyChapter.dialogue.complete.speaker)}: ${escapeHTML(storyChapter.dialogue.complete.text)}</p>` : ''}${showEnding?`<button class="launch-button" type="button" data-action="story-epilogue"><span>Смотреть финал истории</span><b>→</b></button>`:''}${nextUnlocked ? `<button class="launch-button" type="button" data-action="campaign-chapter" data-value="${escapeHTML(nextChapter.id)}"><span>Следующая глава</span><b>→</b></button>` : ''}<button class="launch-button" type="button" data-action="restart" autofocus><span>Повторить режим</span><b aria-hidden="true">→</b></button><button class="profile-link" type="button" data-action="case">Кейсы и монеты · ${formatInteger(getArmoryState(this.profile??{}).coins)} ◈</button><button class="profile-link" type="button" data-action="armory">Магазин скинов</button><button class="profile-link" type="button" data-action="menu">В главное меню</button></div>
+
     </section></main>`, 'results');
   }
 
@@ -949,7 +987,7 @@ export class UIManager {
       const req=skill.requires?CLASS_SKILLS.find(x=>x.id===skill.requires)?.name:null;
       return `<button class="operator-skill ${active?'is-selected':''}" data-action="skill-toggle" data-value="${skill.id}" aria-pressed="${active}" ${active||possible?'':'disabled'}><span>${active?'✓':'◇'} УРОВЕНЬ ${skill.level}</span><h3>${escapeHTML(skill.name)}</h3><p>${escapeHTML(skill.description)}</p><small>${req?'Требуется: '+escapeHTML(req):'1 очко навыка'}</small></button>`;
     }).join('');
-    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="classes-title"><article class="archive-panel story-panel"><header class="settings-header"><div><p class="eyebrow">OVERDRIVE // OPERATOR LAB</p><h1 id="classes-title">Классы оператора</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><div class="story-intro"><h2>Выберите характер игры.</h2><p>Классы действуют в сюжете, экспедициях, рейдах и тренировке на RIFT-картах. Обычные рекорды, дневные задания и соревнования сохраняют прежние правила.</p><p>Клавиша способности: <kbd>${escapeHTML(humanKey(getPath(this.settings,'controls.bindings.classAbility','KeyV')))}</kbd>.</p></div><div class="operator-class-grid">${cards}</div><section class="progression-group"><h3>Дерево навыков · ${current.skillIds.length}/${points} очков</h3><p>Уровень оператора ${level}: первое очко на 2-м, второе на 4-м. Выбор можно изменить между сеансами.</p><div class="operator-skill-grid">${tree}</div></section></div><footer class="settings-footer"><span>Изменения сохраняются в локальном профиле</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'classes');
+    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="classes-title"><article class="archive-panel story-panel"><header class="settings-header"><div><p class="eyebrow">OVERDRIVE // OPERATOR LAB</p><h1 id="classes-title">Классы оператора</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><div class="story-intro"><h2>Выберите характер игры.</h2><p>Классы действуют в сюжете, экспедициях, рейдах и тренировке на RIFT-картах. Обычные рекорды, дневные задания и соревнования сохраняют прежние правила.</p><p>Клавиша способности: <kbd>${escapeHTML(humanKey(getPath(this.settings,'controls.bindings.classAbility','KeyV')))}</kbd>.</p></div><div class="operator-class-grid">${cards}</div><section class="progression-group"><h3>Дерево навыков · ${current.skillIds.length}/${points} очков</h3><p>Уровень оператора ${level}: очки на 2, 4, 6 и 12 уровнях. До четырёх навыков из шести; выбор можно изменить между сеансами.</p><div class="operator-skill-grid">${tree}</div></section></div><footer class="settings-footer"><span>Изменения сохраняются в локальном профиле</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'classes');
   }
 
   showRebirth(tab='raid') {
@@ -1003,18 +1041,46 @@ export class UIManager {
     const cards = CAMPAIGN_CHAPTERS.map((chapter,index) => {
       const open = isCampaignChapterUnlocked(chapter.id,completed);
       const done = completed.includes(chapter.id);
-      return `<article class="story-chapter ${done?'is-complete':open?'is-open':'is-locked'}"><div class="story-chapter-art">${mapGraphic(chapter.mapId)}<span>ГЛАВА ${index+1}</span></div><div><span class="story-kicker">${done?'ПРОЙДЕНО':open?'ДОСТУПНА':'ЗАКРЫТА'}</span><h2>${escapeHTML(chapter.title.replace(/^\d+ \/\/ /,''))}</h2><p>${escapeHTML(chapter.briefing)}</p><button class="button-compact" data-action="campaign-chapter" data-value="${escapeHTML(chapter.id)}" ${open?'':'disabled'}>${done?'Повторить главу':open?'Открыть брифинг':'Завершите предыдущую главу'}</button></div></article>`;
+      return `<article class="story-chapter ${done?'is-complete':open?'is-open':'is-locked'}"><div class="story-chapter-art"><img src="${CAMPAIGN_ART[chapter.mapId]}" width="900" height="506" alt="" loading="lazy" decoding="async"><span>ГЛАВА ${index+1}</span></div><div><span class="story-kicker">${done?'ПРОЙДЕНО':open?'ДОСТУПНА':'ЗАКРЫТА'}</span><h2>${escapeHTML(chapter.title.replace(/^\d+ \/\/ /,''))}</h2><p>${escapeHTML(chapter.briefing)}</p><button class="button-compact" data-action="campaign-chapter" data-value="${escapeHTML(chapter.id)}" ${open?'':'disabled'}>${done?'Повторить главу':open?'Открыть брифинг':'Завершите предыдущую главу'}</button></div></article>`;
     }).join('');
-    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="campaign-title"><article class="archive-panel story-panel"><header class="settings-header"><div><p class="eyebrow">OVERDRIVE // ХРОНИКА РАЗЛОМА</p><h1 id="campaign-title">Четыре главы</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><div class="story-intro"><span class="story-kicker">ПРОТОКОЛ НОКСА</span><h2>Каждый мир хранит часть истины.</h2><p>Завершите миссии по порядку, чтобы раскрыть источник Разлома. Прогресс хранится на этом устройстве.</p><div class="story-progress"><i style="width:${completed.length/CAMPAIGN_CHAPTERS.length*100}%"></i></div><small>${completed.length} / ${CAMPAIGN_CHAPTERS.length} завершено</small></div><div class="story-grid">${cards}</div></div><footer class="settings-footer"><span>Классы доступны в сюжетной кампании</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'campaign');
+    const complete=isCampaignComplete(completed);
+    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="campaign-title"><article class="archive-panel story-panel breach-campaign"><header class="settings-header"><div><p class="eyebrow">VECTOR // THE BREACH</p><h1 id="campaign-title">Хроника Разлома</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><div class="story-intro breach-intro"><span class="story-kicker">${complete?'ПРОТОКОЛ ЗАВЕРШЁН':'ПРОТОКОЛ НОКСА'}</span><h2>${complete?'Следующий рассвет — настоящий.':'Пять глав. Один шанс остановить цикл.'}</h2><p>Прослушайте брифинг, выполните задания, найдите скрытые записи и закройте последний Разлом. Завершённые главы и прогресс хранятся на этом устройстве.</p><div class="story-progress"><i style="width:${completed.length/CAMPAIGN_CHAPTERS.length*100}%"></i></div><small>${completed.length} / ${CAMPAIGN_CHAPTERS.length} завершено</small>${complete?'<button class="button-compact breach-epilogue" data-action="story-epilogue">Повторить эпилог →</button>':''}</div><div class="story-grid">${cards}</div></div><footer class="settings-footer"><span>Классы доступны в сюжетной кампании · Архивы необязательны</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'campaign');
   }
 
-  showStoryBriefing(id) {
+  showStoryBriefing(id, page=0) {
     const chapter = getCampaignChapter(id);
     if (!chapter || !isCampaignChapterUnlocked(id,this.profile?.progression?.campaignCompleted)) return;
     this._hideHud();
     this.returnView='main-menu';
-    const line=chapter.dialogue.recon;
-    this._showScreen(`<main class="story-briefing" aria-labelledby="briefing-title"><article class="story-briefing-card"><header><span>ВХОДЯЩИЙ СИГНАЛ // ${escapeHTML(chapter.id.toUpperCase())}</span><span>◉ СВЯЗЬ УСТАНОВЛЕНА</span></header><div class="story-transmission"><div class="story-portrait" aria-hidden="true"><div class="story-portrait-face"><i></i><i></i></div><span>${escapeHTML(line.speaker)}</span></div><div><span class="story-kicker">СЕКТОР ${escapeHTML(MAPS[chapter.mapId]?.code??'')}</span><h1 id="briefing-title">${escapeHTML(chapter.title)}</h1><p class="story-dialogue">«${escapeHTML(line.text)}»</p><p>${escapeHTML(chapter.briefing)}</p><div class="story-briefing-map">${mapGraphic(chapter.mapId)}</div></div></div><footer><button class="profile-link" data-action="campaign-back">← К главам</button><button class="launch-button" data-action="story-launch" data-value="${escapeHTML(id)}" autofocus><span>Начать миссию</span><b>→</b></button></footer></article></main>`,'story-briefing');
+    const index=Math.max(0,Math.min(chapter.cinematic.length-1,Number.isInteger(page)?page:0));
+    this.storyCinematic={chapterId:chapter.id,index,ending:false};
+    this._renderStoryCinematic(chapter.cinematic[index],chapter,index,chapter.cinematic.length,false);
+  }
+
+  showStoryEpilogue(page=0){
+    if(!isCampaignComplete(this.profile?.progression?.campaignCompleted))return;
+    this._hideHud();
+    this.returnView='main-menu';
+    const chapter=CAMPAIGN_CHAPTERS.at(-1),index=Math.max(0,Math.min(CAMPAIGN_EPILOGUE.length-1,Number.isInteger(page)?page:0));
+    this.storyCinematic={chapterId:chapter.id,index,ending:true};
+    this._renderStoryCinematic(CAMPAIGN_EPILOGUE[index],chapter,index,CAMPAIGN_EPILOGUE.length,true);
+  }
+
+  _renderStoryCinematic(frame,chapter,index,length,ending){
+    // Actual map renders create the establishing shot. Stylised, original
+    // CSS holograms distinguish the speakers without external assets.
+    const speakers={'Лира':['lyra','СВЯЗЬ / КООРДИНАТОР'],'Кай':['kai','ОПЕРАТОР / ВЕКТОР'],'Нокс':['nox','ИИ / ПРОТОКОЛ']};
+    const [speakerId,role]=speakers[frame.speaker];
+    const last=index===length-1;
+    const steps=Array.from({length},(_,i)=>`<i class="${i===index?'is-current':i<index?'is-past':''}"></i>`).join('');
+    this._showScreen(`<main class="story-briefing breach-cinematic" aria-labelledby="briefing-title"><article class="story-briefing-card breach-film" data-speaker="${speakerId}"><header><span>VECTOR // ${ending?'ЭПИЛОГ':'ОПЕРАЦИЯ '+escapeHTML(chapter.id.toUpperCase())}</span><span>${index+1} / ${length} · ◉ СВЯЗЬ</span></header><div class="breach-establish"><img src="${CAMPAIGN_ART[chapter.mapId]}" width="900" height="506" alt="" decoding="async"><div class="breach-scene-label"><span>${escapeHTML(MAPS[chapter.mapId]?.label??'')}</span><b>${escapeHTML(frame.caption)}</b><small>${ending?'ЦИКЛ ЗАВЕРШЁН':'СЕКТОР '+escapeHTML(MAPS[chapter.mapId]?.code??'')}</small></div></div><div class="story-transmission breach-transmission" role="status" aria-live="polite"><div class="story-portrait breach-portrait" aria-hidden="true"><div class="story-portrait-face"><i></i><i></i></div><b>${escapeHTML(frame.speaker)}</b><small>${escapeHTML(role)}</small></div><div><span class="story-kicker">${escapeHTML(frame.speaker)} // ${escapeHTML(role)}</span><h1 id="briefing-title">${ending?'Последний рассвет':escapeHTML(chapter.title)}</h1><p class="story-dialogue">«${escapeHTML(frame.text)}»</p>${last&&!ending?`<div class="breach-mission"><p>${escapeHTML(chapter.briefing)}</p><small>ДОПОЛНИТЕЛЬНО · ${escapeHTML(chapter.archive.hint)}</small></div>`:''}${ending&&last?'<p class="breach-end">ИСТОРИЯ ЗАВЕРШЕНА · THE BREACH</p>':''}</div></div><div class="breach-steps" aria-label="Сцена ${index+1} из ${length}">${steps}</div><footer><button class="profile-link" data-action="campaign-back">← К главам</button><div class="breach-controls">${index>0?'<button class="button-compact" data-action="story-prev">Назад</button>':''}${!ending&&!last?`<button class="profile-link" data-action="story-launch" data-value="${chapter.id}">Пропустить брифинг</button>`:''}${!last?`<button class="launch-button" data-action="story-next" autofocus><span>Продолжить</span><b>→</b></button>`:ending?'<button class="launch-button" data-action="campaign-back" autofocus><span>К хронике</span><b>→</b></button>':`<button class="launch-button" data-action="story-launch" data-value="${chapter.id}" autofocus><span>Начать миссию</span><b>→</b></button>`}</div></footer></article></main>`,'story-briefing');
+  }
+
+  _stepStoryCinematic(delta){
+    const state=this.storyCinematic;
+    if(this.activeView!=='story-briefing'||!state)return;
+    if(state.ending)this.showStoryEpilogue(state.index+delta);
+    else this.showStoryBriefing(state.chapterId,state.index+delta);
   }
 
   showTrackWorkshop(){
@@ -1247,11 +1313,17 @@ export class UIManager {
     }).join('');
     const subsection = (kind, title) => `<section class="progression-group"><h3>${title}</h3><div class="cosmetic-grid">${cosmetics.filter(item => item?.kind === kind).map(cosmeticCard).join('') || '<p class="archive-note">Каталог пока недоступен.</p>'}</div></section>`;
     return `<section class="progression-overview"><div class="progression-level"><span>Уровень оператора</span><strong>${formatInteger(level)}</strong><small>${total} XP всего</small></div><div class="progression-xp"><h2>Путь оператора</h2><p>${escapeHTML(progressNote)}</p><div class="profile-progress" role="progressbar" aria-label="Прогресс уровня" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress)}"><i style="width:${progress}%"></i></div><small>Облики и знаки меняют оформление, а не игровые параметры.</small></div></section>
+      ${this._operatorDossierMarkup(view.armory?.archive)}
       <section class="progression-group"><h3>Личные рекорды</h3><div class="records-grid">${records}</div></section>
       <section class="progression-group"><h3>Рекорды миров</h3><div class="history-scroll"><table class="run-history"><thead><tr><th>Мир</th><th>Кампания</th><th>Время</th><th>Выживание</th><th>Дневной</th><th>Сюжет</th><th>Боссы</th><th>Бесконечность</th></tr></thead><tbody>${mapRows}</tbody></table></div><p class="archive-note">Рекорды ведутся отдельно по каждому миру. Старые результаты восстанавливаются из сохранённого журнала.</p></section>
       ${subsection('theme','Темы интерфейса')}${subsection('reticle','Цвет прицела')}
       <section class="progression-group"><h3>Знаки мастерства <small>${selectedCount}/3</small></h3><div class="mastery-grid">${mastery.map(masterCard).join('') || '<p class="archive-note">Каталог пока недоступен.</p>'}</div></section>
       <section class="progression-group"><h3>История сеансов</h3>${rows ? `<div class="history-scroll"><table class="run-history"><thead><tr><th>Режим</th><th>Итог</th><th>Счёт</th><th>Время</th><th>Опыт</th><th>Дата UTC</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="archive-note">История пуста. Завершите первый сеанс.</p>'}</section>`;
+  }
+
+  _operatorDossierMarkup(archive) {
+    if(!archive?.milestones?.length)return '';
+    return `<section class="progression-group dossier-section"><div class="dossier-heading"><div><span class="menu-kicker"><i></i> THE BREACH // LEGACY</span><h3>Досье оператора</h3><p>Семь долгосрочных испытаний. Уникальные облики выдаются автоматически, без монет и кейсов.</p></div><b>${formatInteger(archive.completed)} / ${archive.milestones.length}</b></div><p class="archive-note">Новые боевые записи учитываются с релиза THE BREACH. Ранее совершённые успешные эвакуации сохранены.</p><div class="dossier-grid">${archive.milestones.map(item=>`<article class="dossier-card ${item.complete?'is-complete':''}"><span>${item.complete?'✓ ПОЛУЧЕНО':'◇ ИСПЫТАНИЕ'}</span><h4>${escapeHTML(item.name)}</h4><p>${escapeHTML(item.description)}</p><div class="dossier-progress" role="progressbar" aria-label="${escapeHTML(item.name)}" aria-valuemin="0" aria-valuenow="${item.progress}" aria-valuemax="${item.target}"><i style="width:${clamp(item.progress/item.target*100,0,100)}%"></i></div><small>${item.progress} / ${item.target} · Облик «${escapeHTML(item.reward)}»</small></article>`).join('')}</div></section>`;
   }
 
   _achievementsMarkup() {
@@ -1285,7 +1357,7 @@ export class UIManager {
   _upgradeCard(upgrade, index) {
     const rarity = String(upgrade.rarity ?? 'standard').toLowerCase();
     const rarityLabels = { common: 'СТАНДАРТ', standard: 'СТАНДАРТ', rare: 'РЕДКИЙ', epic: 'ЭПИЧЕСКИЙ', legendary: 'АНОМАЛЬНЫЙ' };
-    return `<button class="upgrade-card upgrade-card--${escapeHTML(rarity)}" type="button" data-action="select-upgrade" data-upgrade-id="${escapeHTML(upgrade.id ?? index)}" data-upgrade-index="${index}" ${index === 0 ? 'autofocus' : ''}><span class="upgrade-number">0${index + 1}</span><div class="upgrade-icon" aria-hidden="true"><i></i><b>${escapeHTML(upgrade.glyph ?? ['Ч', 'Д', 'К'][index] ?? '+')}</b></div><div class="upgrade-rarity"><i></i>${escapeHTML(rarityLabels[rarity] ?? rarity.toUpperCase())}</div><h2>${escapeHTML(upgrade.name ?? upgrade.title ?? `Модуль ${index + 1}`)}</h2><p>${escapeHTML(upgrade.description ?? 'Синхронизирует параметры оператора до конца забега.')}</p><span class="upgrade-select">УСТАНОВИТЬ МОДУЛЬ <i>→</i></span></button>`;
+    return `<button class="upgrade-card upgrade-card--${escapeHTML(rarity)}" type="button" data-action="select-upgrade" data-upgrade-id="${escapeHTML(upgrade.id ?? index)}" data-upgrade-index="${index}" ${index === 0 ? 'autofocus' : ''}><span class="upgrade-number">0${index + 1}</span><div class="upgrade-icon" aria-hidden="true"><i></i><b>${escapeHTML(upgrade.glyph ?? ['Ч', 'Д', 'К'][index] ?? '+')}</b></div><div class="upgrade-rarity"><i></i>${escapeHTML(rarityLabels[rarity] ?? rarity.toUpperCase())}</div><h2>${escapeHTML(upgrade.name ?? upgrade.title ?? `Модуль ${index + 1}`)}</h2><p>${escapeHTML(upgrade.description ?? 'Синхронизирует параметры оператора до конца забега.')}</p>${upgrade.kind==='endless-contract'&&upgrade.forecast?`<p class="endless-forecast"><strong>${escapeHTML(upgrade.forecast)}</strong></p>`:''}<span class="upgrade-select">${upgrade.kind==='endless-contract'?'ВЫБРАТЬ КОНТУР':'УСТАНОВИТЬ МОДУЛЬ'} <i>→</i></span></button>`;
   }
 
   _actionButton(index, title, detail, action, autofocus = false, key = '', danger = false) {
@@ -1379,6 +1451,9 @@ export class UIManager {
     else if (action === 'expeditions' || action === 'contracts') this.showEvolution(action);
     else if (['raid','inventory','customization'].includes(action))this.showRebirth(action);
     else if (action === 'campaign-chapter') this.showStoryBriefing(trigger.dataset.value);
+    else if (action === 'story-epilogue') this.showStoryEpilogue();
+    else if (action === 'story-next') this._stepStoryCinematic(1);
+    else if (action === 'story-prev') this._stepStoryCinematic(-1);
     else if (action === 'story-launch') {
       const chapter = getCampaignChapter(trigger.dataset.value);
       if (chapter && isCampaignChapterUnlocked(chapter.id,this.profile?.progression?.campaignCompleted)) this._emit('ui:start',{ mode:'story', chapterId:chapter.id, mapId:chapter.mapId, difficulty:this.difficulty });
@@ -1460,6 +1535,9 @@ export class UIManager {
       this._selectMap(ids[next]); this.screen.querySelector(`[data-action="map"][data-value="${ids[next]}"]`)?.focus(); return;
     }
     if (event.repeat) return;
+    if(this.activeView==='story-briefing' && ['ArrowLeft','ArrowRight'].includes(event.key)){
+      event.preventDefault();event.stopPropagation();this._stepStoryCinematic(event.key==='ArrowRight'?1:-1);return;
+    }
     if (this.activeView === 'upgrade' && ['1', '2', '3'].includes(event.key)) {
       event.preventDefault();
       event.stopPropagation();

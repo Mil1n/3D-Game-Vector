@@ -1,5 +1,8 @@
 # VECTOR//NULL — Technical Design
 
+> **THE BREACH 1.0.0.** The detailed historical implementation notes below describe the initial design and earlier milestones. The current playable scope, all eight maps, five story chapters, world events, boss signatures, endless contracts and profile rewards are summarized in [README](README.md). Code and automated tests are authoritative for current numeric tuning.
+
+
 ## 1. Название и краткое описание
 
 **VECTOR//NULL** — быстрый одиночный sci-fi FPS с roguelite-улучшениями. Игрок — оператор одного из трёх испытательных полигонов, где пространство перестраивается прямо во время боевого прогона целевым темпом около 7 минут и жёстким лимитом 10 минут. Цель — активировать фазовый узел, выполнить задачу, пережить эскалацию, уничтожить Стража Разлома и добраться до точки эвакуации.

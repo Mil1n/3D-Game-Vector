@@ -210,7 +210,7 @@ test('old balance-only armory backup migrates once while earned/spent ledger rem
 test('expanded catalog preserves original finishes and has exact case odds for all 20 purchasable skins, excluding seven contract exclusives',()=>{
  const original=['carbon-vein','desert-echo','oxide','frostline','toxic-grid','sunset-drive','phantom-circuit','blood-moon','spectrum-shard','royal-forge','event-horizon','aurora-zero'];
  const fresh=getArmoryState(createDefaultProfile());
- assert.equal(fresh.shopCount,20);assert.equal(fresh.caseRemaining,20);assert.equal(fresh.items.length,27);
+ assert.equal(fresh.shopCount,20);assert.equal(fresh.caseRemaining,20);assert.equal(fresh.items.length,34);
  assert.ok(original.every(id=>fresh.items.some(item=>item.id===id)));
  assert.ok(SKIN_CATALOG.every(item=>Number.isSafeInteger(item.price)&&item.price>=CASE_PRICE&&!item.exclusive));
  assert.ok(fresh.caseOdds.every(item=>item.chance===1/20&&!item.id.startsWith('contract-')));

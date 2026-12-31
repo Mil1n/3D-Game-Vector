@@ -116,6 +116,10 @@ test('endless rounds require real clear, replenish bounded roster, and preserve 
       d.update(.1,idle);
     }
     assert.equal(d.roundsCompleted,round);
+    assert.equal(d.pendingUpgrade,true);
+    assert.equal(d.endlessOffers.length,3);
+    assert.equal(d.selectUpgrade('forged'),false);
+    assert.equal(d.selectUpgrade(d.endlessOffers[0].id),true);
     d.update(5.1,idle);
   }
   assert.equal(d.wave,11);

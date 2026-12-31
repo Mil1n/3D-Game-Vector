@@ -290,6 +290,7 @@ export class SceneManager {
   }
 
   setMapPresentation(mapConfig) {
+    this.worldAtmosphere=null;this.weatherSky=null;
     this.mapPresentation=mapConfig??null;
     this.cityScenery=mapConfig?.id==='night-city'?this.scene.getObjectByName('SCENERY_NIGHT_CITY'):null;
     const profile=RIFT_LIGHTING[mapConfig?.id]??CLASSIC_LIGHTING;
@@ -326,6 +327,47 @@ export class SceneManager {
     }
   }
 
+  setWorldAtmosphere(value) {
+    const valid=value&&Number.isFinite(value.color)&&Number.isFinite(value.light)&&Number.isFinite(value.weather)&&Number.isFinite(value.time)&&Number.isFinite(value.kind);
+    const previous=this.worldAtmosphere;
+    if(!valid){
+      this.worldAtmosphere=null;
+      if(previous&&this.mapPresentation)this.setMapPresentation(this.mapPresentation);
+      const uniforms=this.scene?.getObjectByName?.('ARENA_BACKGROUND')?.material?.uniforms;
+      if(uniforms?.breachKind)uniforms.breachKind.value=0;
+      return;
+    }
+    this.worldAtmosphere={color:Math.max(0,Math.min(0xffffff,Math.round(value.color))),light:clamp(value.light,.9,1.13),weather:clamp(value.weather,0,.8),time:Math.max(0,value.time),kind:clamp(value.kind,1,4)};
+  }
+
+  _applyWorldAtmosphere() {
+    const weather=this.worldAtmosphere;if(!weather||!this.mapPresentation)return;
+    const profile=RIFT_LIGHTING[this.mapPresentation.id]??CLASSIC_LIGHTING;
+    const isRift=!!RIFT_LIGHTING[this.mapPresentation.id];
+    this._weatherColor??=new THREE.Color();this._weatherColor.setHex(weather.color);
+    // Reset each frame to the authored baseline before multiplying. Night
+    // City's day/night cycle already supplies its own baseline intensities.
+    if(this.mapPresentation.id!=='night-city'){
+      this.lights.hemisphere.intensity=isRift?2.45:2.25;
+      this.lights.key.intensity=isRift?2.72:3.1;
+      this.lights.fill.intensity=isRift?1.35:1.05;
+      if(this.scene.fog)this.scene.fog.color.setHex(profile.fog??this.settings.clearColor);
+    }
+    this.lights.hemisphere.intensity*=.98+(weather.light-1)*.52;
+    this.lights.key.intensity*=weather.light;
+    // Near/far fog planes stay fixed, and the sky only changes tone, so
+    // presentation never conceals hazards or reduces the playable sightline.
+    this.scene.fog?.color?.lerp(this._weatherColor,.14+weather.weather*.18);
+    if(!this.weatherSky?.parent)this.weatherSky=this.scene.getObjectByName('ARENA_BACKGROUND');
+    const uniforms=this.weatherSky?.material?.uniforms;
+    if(uniforms?.breachKind){
+      uniforms.breachKind.value=weather.kind;
+      uniforms.breachWeather.value=weather.weather;
+      uniforms.breachTime.value=this.settings?.reducedMotion||this.settings?.quality==='low'?0:weather.time;
+      uniforms.breachTint.value.copy(this._weatherColor);
+    }
+  }
+
   setSettings(partial = {}) {
     return this.applySettings(partial);
   }
@@ -354,6 +396,7 @@ export class SceneManager {
       }
     }
 
+    this._applyWorldAtmosphere?.();
     const started = typeof performance !== 'undefined' ? performance.now() : 0;
     this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera);

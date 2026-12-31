@@ -1,0 +1,60 @@
+/* THE BREACH / cinematic local command centre. Actual game panorama, no
+   extra runtime textures; no motion under accessibility preferences. */
+.menu-screen--v2{--breach-amber:#ffd19a;--breach-copper:#d98855;--breach-mint:#8cffe1}
+.menu-screen--v2 .menu-wrap{max-width:1390px}
+.breach-banner{position:relative;min-height:290px;padding:31px 35px 36px;border-radius:13px;border:1px solid #547783;background:#101b25;isolation:isolate;overflow:hidden;box-shadow:0 12px 42px #0006}
+.breach-banner::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;background:repeating-linear-gradient(0deg,#b6fff004 0,#b6fff004 1px,transparent 1px,transparent 5px),linear-gradient(180deg,transparent 70%,#06090fb9);mix-blend-mode:screen}
+.breach-banner-art{width:100%;opacity:1}
+.breach-banner-art img{width:100%;height:100%;object-fit:cover;object-position:70% 48%;filter:saturate(.89) contrast(1.05);display:block}
+.breach-banner-art::after{background:linear-gradient(90deg,#0b141f 0%,#0b141fe9 26%,#0b141f91 48%,#0a111c08 78%),linear-gradient(0deg,#080d16c7,transparent 50%)}
+.breach-copy{max-width:660px}
+.breach-edition{display:inline-flex;align-items:center;gap:8px;font-size:10px;font-weight:780;letter-spacing:.13em;color:#bbd4df;text-transform:uppercase}
+.breach-edition i{width:7px;height:7px;background:#a5ffe9;border-radius:50%;box-shadow:0 0 15px #8ffff0}
+.breach-edition b{border:1px solid #dcaa77;color:#ffd9ac;background:#6c442a59;padding:3px 8px;border-radius:4px;font-size:11px;letter-spacing:.03em}
+.breach-edition>span{font-size:9px;color:#e3b989}
+.breach-copy h1{font-size:clamp(48px,5.5vw,81px);font-weight:850;font-stretch:condensed;font-family:Inter,system-ui,sans-serif;letter-spacing:-.075em;line-height:.92;text-shadow:0 2px 30px #0008;margin:14px 0 11px;color:#edfaff}
+.breach-copy h1>span{color:#8dffe1;background:linear-gradient(105deg,#d9fffa 4%,#7ef0d2 55%,#a4d5e0);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.breach-copy h1 small{display:block;color:#ffca91;font-size:11px;font-weight:800;letter-spacing:.23em;line-height:1.55;margin-top:12px}
+.breach-copy p{max-width:min(53ch,100%);font-size:13px;color:#d4e5e9;line-height:1.55;text-shadow:0 1px 9px #000b}
+.breach-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}
+.breach-actions button{min-height:39px;border-radius:6px;border:1px solid #54828b;cursor:pointer;font-family:inherit;font-weight:750;font-size:11px;line-height:1.1;padding:11px 15px;display:inline-flex;gap:18px;align-items:center;text-align:left;background:#102531e6;color:#edf8fb;transition:background .16s,border-color .16s,translate .16s}
+.breach-actions .breach-primary{border-color:#b1ffe8;color:#09241f;background:linear-gradient(105deg,#adffe6,#6de1c6);box-shadow:0 6px 26px #72ffe42b;font-size:13px}
+.breach-actions .breach-primary:hover{background:#e2fff7;translate:0 -1px}
+.breach-actions .breach-secondary:hover,.breach-actions .breach-secondary[aria-pressed=true]{border-color:#95f5de;background:#27434a}
+.breach-actions button:focus-visible,.breach-quick button:focus-visible{outline:2px solid #e8fff7;outline-offset:3px}
+.breach-rift-mark{position:absolute;right:13%;top:4%;bottom:4%;width:36%;pointer-events:none;z-index:1;opacity:.63;display:grid;place-items:center}
+.breach-rift-mark i{width:min(23vw,300px);aspect-ratio:1;border:1px solid #90ffee55;position:absolute;transform:rotate(45deg);box-shadow:0 0 35px #8bffe719,inset 0 0 25px #8bffe712;border-radius:12%}
+.breach-rift-mark i:nth-child(2){width:min(19vw,248px);border-style:dashed;transform:rotate(45deg);opacity:.5}
+.breach-rift-mark i:nth-child(3){width:min(13vw,164px);border-color:#d6ffed77;transform:rotate(45deg);animation:breach-signal 5s ease-in-out infinite}
+.breach-rift-mark span{position:absolute;right:2%;top:7%;font:600 10px/1 monospace;color:#d2f9f2;letter-spacing:.14em}
+@keyframes breach-signal{50%{opacity:.40;transform:rotate(45deg) scale(1.06)}}
+.breach-status{position:absolute;right:24px;bottom:39px;z-index:2;width:174px;padding:14px;background:#071821c9;border:1px solid #6ab0b5aa;border-radius:8px;display:grid;gap:5px;backdrop-filter:blur(8px)}
+.breach-status>span{color:#f3be86;font-size:10px;font-weight:800;letter-spacing:.10em}
+.breach-status>strong{font-size:38px;line-height:1;color:#c4ffee;font-weight:820}
+.breach-status>strong small{font-size:19px;color:#99b9c3}
+.breach-status p{font-size:11px;color:#d3edf0;margin:0}
+.breach-status>small{font-size:9px;color:#a6c5cb;line-height:1.4}
+.breach-track{height:5px;border-radius:3px;background:#304753;overflow:hidden}
+.breach-track i{height:100%;display:block;background:linear-gradient(90deg,#54b6b0,#a8ffdb);border-radius:3px}
+.breach-file-mark{position:absolute;right:22px;bottom:13px;font:700 9px/1 monospace;color:#add2d8;z-index:3;letter-spacing:.08em}
+.breach-file-mark span{color:#9dfde1;padding:0 4px}
+.breach-quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.breach-quick button{display:grid;min-width:0;grid-template-columns:36px minmax(0,1fr) 12px;align-items:center;gap:9px;min-height:58px;border:1px solid #435866;background:linear-gradient(125deg,#203340,#14212f);color:#e2f5fa;text-align:left;border-radius:9px;padding:9px 11px;cursor:pointer;transition:border-color .15s,background .15s}
+.breach-quick button:hover{border-color:#8cffe1;background:#27404b}
+.breach-quick button b,.breach-quick button small{display:block;white-space:normal;overflow-wrap:anywhere}
+.breach-quick button b{font-size:12px;margin-bottom:3px;font-weight:750}
+.breach-quick button small{font-size:10px;color:#afc7d1;line-height:1.2}
+.breach-quick button i{font-style:normal;color:#a4f5df;font-size:14px}
+.breach-quick-icon{width:34px;height:34px;display:grid;place-items:center;background:#173940;border:1px solid #608c94;color:#b8ffe8;border-radius:7px;font-size:19px}
+.mode-option[data-value=story]{border-color:#d3aa76;background:linear-gradient(135deg,#463a2c,#162735)}
+.mode-option[data-value=story] .mode-glyph{color:#ffd69f;background:#483a30;border-color:#967a50}
+.mode-option[data-value=endless]{border-color:#8f70b7;background:linear-gradient(135deg,#30253e,#162735)}
+.mode-option[data-value=endless] .mode-glyph{color:#dfc4ff;background:#392c52;border-color:#8667a4}
+@media(min-width:1101px){.breach-banner{min-height:250px;padding:24px 30px 29px}.breach-copy h1{font-size:clamp(52px,5.2vw,76px)}.breach-quick button{min-height:53px}}
+@media(max-width:1050px){.breach-copy{max-width:64%}.breach-copy h1{font-size:clamp(44px,6.2vw,65px)}.breach-banner{min-height:270px;padding:24px 22px}.breach-status{right:18px;width:153px}.breach-quick{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.breach-banner{min-height:auto;padding:21px 16px 24px;align-items:flex-start;display:block}.breach-copy{max-width:100%}.breach-copy h1{font-size:clamp(40px,10vw,62px)}.breach-copy h1 small{font-size:9px;letter-spacing:.12em}.breach-banner-art{width:100%;opacity:.72}.breach-banner-art::after{background:linear-gradient(90deg,#0b141fef,rgba(11,20,31,.54)),linear-gradient(0deg,#080d16af,transparent)}.breach-rift-mark{display:none}.breach-status{position:relative;bottom:auto;right:auto;width:auto;margin-top:14px;grid-template-columns:auto 1fr;align-items:center;gap:5px 10px;background:#081923b5}.breach-status>span,.breach-status>small{grid-column:1/-1}.breach-status>strong{font-size:23px}.breach-status>strong small{font-size:13px}.breach-track{grid-column:1/-1}.breach-file-mark{display:none}.breach-quick button{grid-template-columns:30px minmax(0,1fr);gap:7px;padding:8px;min-height:53px}.breach-quick-icon{width:28px;height:28px;font-size:16px}.breach-quick button i{display:none}.breach-quick button small{font-size:9px}.breach-edition>span{display:none}}
+@media(max-width:400px){.breach-actions button{padding:10px 11px;gap:7px}.breach-actions .breach-primary{width:100%;justify-content:space-between}.breach-quick button b{font-size:11px}}
+@media(prefers-reduced-motion:reduce){.breach-rift-mark i:nth-child(3){animation:none}.breach-actions button,.breach-quick button{transition:none}}
+:root[data-reduced-motion="true"] .breach-rift-mark i:nth-child(3){animation:none}
+.ui-reduced-motion .breach-rift-mark i:nth-child(3){animation:none}
+.ui-reduced-motion .breach-actions button,.ui-reduced-motion .breach-quick button{transition:none}

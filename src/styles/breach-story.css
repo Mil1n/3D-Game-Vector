@@ -1,0 +1,39 @@
+/* THE BREACH — authored narrative interstitials, accessible manual paging. */
+.breach-intro{background:linear-gradient(90deg,#112938f5,#172238a8),url('/rebirth-worlds/night-city.webp') center/cover}
+.breach-campaign .story-chapter-art{position:relative;overflow:hidden;min-height:128px}
+.breach-campaign .story-chapter-art img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0;filter:saturate(.85)}
+.breach-campaign .story-chapter-art span{position:absolute;bottom:0;left:0;right:0;background:#0a1927db;text-align:center;padding:8px 3px;color:#c7f5ff}
+.breach-campaign .story-chapter.is-locked .story-chapter-art img{filter:saturate(0)}
+.breach-epilogue{display:block;margin:14px 0 0}
+.breach-cinematic{min-height:100%;padding:clamp(12px,2.4vw,36px);background:#060d16ee}
+.breach-film{width:min(1040px,100%);padding:clamp(12px,2.2vw,24px);--speaker:#7df6e8;background:linear-gradient(140deg,#102734,#101927);overflow:hidden}
+.breach-film[data-speaker="kai"]{--speaker:#ffca88}.breach-film[data-speaker="nox"]{--speaker:#c8a9ff}
+.breach-establish{position:relative;margin:12px 0 0;height:clamp(115px,25vh,245px);overflow:hidden;border:1px solid #6ba1ad75;border-radius:8px;background:#0b1524}
+.breach-establish>img{width:100%;height:100%;object-fit:cover;object-position:50% 45%;display:block}
+.breach-film[data-speaker="kai"] .breach-establish>img{object-position:65% 58%}
+.breach-film[data-speaker="nox"] .breach-establish>img{object-position:35% 35%;filter:saturate(.65)}
+.breach-establish:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#061522e8,transparent 95%),linear-gradient(0deg,#061522a0,transparent 60%);pointer-events:none}
+.breach-scene-label{position:absolute;z-index:1;left:clamp(12px,3vw,30px);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px;max-width:90%}
+.breach-scene-label span,.breach-scene-label small{color:#c3dce6;font-size:.73rem;letter-spacing:.13em;text-transform:uppercase}
+.breach-scene-label b{color:#f3fcff;font-size:clamp(19px,3.8vw,42px);line-height:1.04;letter-spacing:.04em;max-width:18ch;text-shadow:0 2px 16px #07111c}
+.breach-transmission{padding:18px 0 10px;grid-template-columns:145px minmax(0,1fr);gap:20px;align-items:center}
+.breach-film .story-kicker{color:var(--speaker)}.breach-film .story-dialogue{border-color:var(--speaker);font-size:clamp(15px,2.3vw,22px);margin:8px 0}
+.breach-film h1{font-size:clamp(20px,3vw,32px);line-height:1.18;margin:5px 0;letter-spacing:.03em}
+.breach-portrait{min-height:160px;gap:7px;color:var(--speaker);border-color:var(--speaker);background:repeating-linear-gradient(180deg,#73dfff12 0 1px,transparent 1px 5px),radial-gradient(#294456,#101827)}
+.breach-portrait small{font-size:.6rem;letter-spacing:.09em;color:#bed3e0;text-align:center}
+.breach-portrait .story-portrait-face{width:74px;height:80px;background:linear-gradient(140deg,var(--speaker),#304d65 55%,#111f36);position:relative}
+.breach-portrait .story-portrait-face i{width:16px;height:8px;box-shadow:0 0 12px var(--speaker)}
+.breach-film[data-speaker="lyra"] .story-portrait-face{clip-path:polygon(25% 0,75% 0,96% 28%,89% 68%,65% 100%,35% 100%,11% 68%,4% 28%)}
+.breach-film[data-speaker="kai"] .story-portrait-face{clip-path:polygon(15% 8%,85% 8%,100% 30%,100% 66%,75% 100%,25% 100%,0 66%,0 30%)}
+.breach-film[data-speaker="kai"] .story-portrait-face i{width:24px;height:5px;transform:none}
+.breach-film[data-speaker="nox"] .story-portrait-face{clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);gap:0}
+.breach-film[data-speaker="nox"] .story-portrait-face i{width:20px;height:20px;transform:rotate(45deg);border-radius:1px}
+.breach-mission{margin-top:7px;border-top:1px solid #68939f55;padding-top:6px}
+.breach-mission p{margin:0 0 6px;font-size:.84rem}.breach-mission small{color:#b0eee6;font-size:.72rem}
+.breach-steps{display:flex;gap:6px;margin:6px 0 13px}.breach-steps i{flex:1;height:3px;background:#304e59;border-radius:3px}.breach-steps .is-past{background:#659ea5}.breach-steps .is-current{background:var(--speaker);box-shadow:0 0 10px var(--speaker)}
+.breach-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.breach-film .launch-button{min-width:180px}.breach-end{color:#afffe5!important;letter-spacing:.12em;font-weight:800;font-size:.85rem}
+.story-record{padding:12px 16px;background:#122e399c;border:1px solid #709b9b66;text-align:left;border-radius:8px;margin:12px 0}.story-record p{margin:5px 0;color:#d4edea;line-height:1.45}
+@media(min-width:721px) and (max-height:690px){.breach-establish{height:clamp(100px,20vh,170px)}.breach-transmission{padding:10px 0 6px}.breach-portrait{min-height:125px}}
+@media(max-width:720px){.breach-cinematic{padding:10px}.breach-transmission{grid-template-columns:76px minmax(0,1fr);gap:9px;padding:12px 0 8px;align-items:start}.breach-portrait{min-height:106px;gap:4px;padding:5px}.breach-portrait .story-portrait-face{width:43px;height:50px}.breach-portrait small{display:none}.breach-portrait .story-portrait-face i{width:9px;height:4px}.breach-film[data-speaker="kai"] .story-portrait-face i{width:13px;height:4px}.breach-film[data-speaker="nox"] .story-portrait-face i{width:12px;height:12px}.breach-controls{width:100%}.breach-film .launch-button{min-width:125px;flex:1}.breach-establish{height:clamp(104px,19vh,160px)}.breach-campaign .story-chapter-art{min-height:102px}}
+@media(prefers-reduced-motion:reduce){.breach-film .story-portrait-face{animation:none}}

@@ -9,15 +9,21 @@ function makePool(size, factory) {
     const object = factory(index);
     object.visible = false;
     object.userData.life = 0;
-    object.userData.duration = 1;
+    object.userData.duration ??= 1;
     return object;
   });
   let cursor = 0;
   return {
     items,
+    limit: items.length,
+    setLimit(count) {
+      this.limit = Math.max(1, Math.min(items.length, Math.floor(count)));
+      cursor %= this.limit;
+      for (let i=this.limit; i<items.length; i++) items[i].visible=false;
+    },
     next() {
       const item = items[cursor];
-      cursor = (cursor + 1) % items.length;
+      cursor = (cursor + 1) % this.limit;
       item.visible = true;
       item.userData.life = item.userData.duration;
       return item;
@@ -26,16 +32,17 @@ function makePool(size, factory) {
 }
 
 export class EffectsSystem {
-  constructor({ scene, camera, eventBus, quality = 'high' }) {
+  constructor({ scene, camera, eventBus, quality = 'high', reducedMotion = false, screenFlash = 0.65 }) {
     this.scene = scene;
     this.camera = camera;
     this.eventBus = eventBus;
-    this.quality = quality;
+    this._quality = quality;
+    this.reducedMotion = Boolean(reducedMotion);
+    this.screenFlash = Math.min(1, Math.max(0, Number.isFinite(screenFlash) ? screenFlash : .65));
     this.group = new THREE.Group();
     this.group.name = 'Pooled effects';
     this.scene.add(this.group);
 
-    const multiplier = quality === 'low' ? 0.5 : quality === 'medium' ? 0.75 : 1;
     const tracerGeometry = new THREE.CylinderGeometry(0.012, 0.026, 1, 5, 1, true);
     const particleGeometry = new THREE.IcosahedronGeometry(0.045, 0);
     const flashParts=[new THREE.IcosahedronGeometry(.15,0), ...[0,1,2].map(axis=>{
@@ -50,7 +57,7 @@ export class EffectsSystem {
     for(let i=0;i<8;i++)ringParts.push(new THREE.RingGeometry(.25,.28,4,1,i*Math.PI/4,.24));
     const ringGeometry=mergeGeometries(ringParts);ringParts.forEach(g=>g.dispose());
 
-    this.tracers = makePool(Math.floor(34 * multiplier), () => {
+    this.tracers = makePool(34, () => {
       const mesh = new THREE.Mesh(
         tracerGeometry,
         new THREE.MeshBasicMaterial({ color: 0x5ee7ff, transparent: true, opacity: 0.9, depthWrite: false }),
@@ -60,7 +67,7 @@ export class EffectsSystem {
       return mesh;
     });
 
-    this.particles = makePool(Math.floor(110 * multiplier), () => {
+    this.particles = makePool(110, () => {
       const mesh = new THREE.Mesh(
         particleGeometry,
         new THREE.MeshBasicMaterial({ color: 0xffb34e, transparent: true, opacity: 1, depthWrite: false }),
@@ -72,7 +79,7 @@ export class EffectsSystem {
       return mesh;
     });
 
-    this.flashes = makePool(Math.floor(20 * multiplier), () => {
+    this.flashes = makePool(20, () => {
       const mesh = new THREE.Mesh(
         flashGeometry,
         new THREE.MeshBasicMaterial({ color: 0xa7f6ff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -82,7 +89,7 @@ export class EffectsSystem {
       return mesh;
     });
 
-    this.rings = makePool(Math.floor(18 * multiplier), () => {
+    this.rings = makePool(18, () => {
       const mesh = new THREE.Mesh(
         ringGeometry,
         new THREE.MeshBasicMaterial({ color: 0xe960ff, side: THREE.DoubleSide, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -92,16 +99,60 @@ export class EffectsSystem {
       return mesh;
     });
 
+    // Distinct impact halos are deliberately budgeted apart from event and
+    // progression rings, so crowded combat cannot overwrite map feedback.
+    const haloGeometry = new THREE.RingGeometry(.19, .23, 16, 1);
+    this.impactHalos = makePool(12, () => {
+      const mesh = new THREE.Mesh(haloGeometry, new THREE.MeshBasicMaterial({
+        color: 0xbaf5ff, side: THREE.DoubleSide, transparent: true,
+        opacity: .46, depthWrite: false,
+      }));
+      mesh.userData.duration = .19;
+      this.group.add(mesh);
+      return mesh;
+    });
+    this.quality=quality;
     this.tempStart = new THREE.Vector3();
     this.tempEnd = new THREE.Vector3();
     this.tempDirection = new THREE.Vector3();
     this.tempMid = new THREE.Vector3();
     this.unsubscribeSettings = this.eventBus?.on?.('settings:changed', ({ settings }) => {
-      if (settings?.graphics?.particles) this.quality = settings.graphics.particles;
+      this.applySettings(settings);
     });
   }
 
+  get quality() { return this._quality; }
+  set quality(value) {
+    this._quality = ['low','medium','high'].includes(value) ? value : 'medium';
+    if (!this.impactHalos) return;
+    // Pools are allocated once, with a live budget. Changes can both lower
+    // and restore density without rebuilding the scene or touching saves.
+    const budget = this._quality==='low' ? .42 : this._quality==='medium' ? .7 : 1;
+    for (const pool of [this.tracers,this.particles,this.flashes,this.rings,this.impactHalos]) pool.setLimit(pool.items.length*budget);
+  }
+
+  applySettings(settings={}) {
+    if (settings.graphics?.particles) this.quality=settings.graphics.particles;
+    if (typeof settings.accessibility?.reducedMotion==='boolean') this.reducedMotion=settings.accessibility.reducedMotion;
+    if (Number.isFinite(settings.accessibility?.screenFlash)) this.screenFlash=Math.min(1,Math.max(0,settings.accessibility.screenFlash));
+    if (this.reducedMotion || this.screenFlash===0) {
+      for (const item of this.impactHalos.items) item.visible=false;
+    }
+    for (const flash of this.flashes.items) {
+      if (this.screenFlash===0) flash.visible=false;
+      else if(flash.visible){
+        flash.userData.startOpacity=Math.min(flash.userData.startOpacity??1,this._flashOpacity(.95));
+        flash.material.opacity=Math.min(flash.material.opacity,flash.userData.startOpacity);
+      }
+    }
+  }
+
+  _flashOpacity(multiplier=1) {
+    return this.screenFlash * (this.reducedMotion ? .42 : 1) * multiplier;
+  }
+
   spawnMuzzle(position, direction, color = 0xa7f6ff, intensity = 1) {
+    if (this.screenFlash===0) return;
     const flash = this.flashes.next();
     // Death flashes share this pool and use a longer lifetime. Restore the
     // muzzle duration whenever a pooled item changes role.
@@ -109,7 +160,9 @@ export class EffectsSystem {
     flash.userData.life = flash.userData.duration;
     flash.position.copy(position).addScaledVector(direction, 0.16);
     flash.material.color.set(color);
-    flash.scale.setScalar(0.65 + intensity * 0.45);
+    flash.scale.setScalar((0.65 + Math.min(2,Math.max(0,intensity))*.45)*(this.reducedMotion ? .72:1));
+    flash.userData.startOpacity=this._flashOpacity(.95);
+    flash.material.opacity=flash.userData.startOpacity;
   }
 
   spawnTracer(start, end, color = 0x5ee7ff, width = 1) {
@@ -128,34 +181,57 @@ export class EffectsSystem {
   }
 
   spawnImpact(point, normal = UP, color = 0xffb34e, count = 7) {
-    const max = this.quality === 'low' ? Math.ceil(count * 0.45) : count;
+    const strength = this.quality==='low' ? .42 : this.quality==='medium' ? .72 : 1;
+    const max = Math.min(28,Math.max(0,Math.ceil((Number(count)||0)*strength*(this.reducedMotion ? .35:1))));
+    if (max && !this.reducedMotion && this.screenFlash>0 && this.quality!=='low' && count>=6) {
+      const halo=this.impactHalos.next();
+      this.tempDirection.copy(normal);
+      if (this.tempDirection.lengthSq()<1e-8) this.tempDirection.copy(UP);
+      this.tempDirection.normalize();
+      halo.position.copy(point).addScaledVector(this.tempDirection,.035);
+      halo.quaternion.setFromUnitVectors(FORWARD,this.tempDirection);
+      halo.material.color.set(color);
+      halo.scale.setScalar(.42);
+      halo.userData.startOpacity=this._flashOpacity(.48);
+      halo.material.opacity=halo.userData.startOpacity;
+      halo.userData.life=halo.userData.duration;
+    }
     for (let index = 0; index < max; index += 1) {
       const particle = this.particles.next();
       particle.position.copy(point).addScaledVector(normal, 0.03);
       particle.material.color.set(color);
-      particle.material.opacity = 1;
-      particle.scale.setScalar(0.55 + Math.random() * 0.8);
-      particle.userData.life = 0.24 + Math.random() * 0.32;
+      particle.material.opacity = this.reducedMotion ? .36 : .8;
+      particle.userData.startOpacity=particle.material.opacity;
+      const width=.48+Math.random()*.55;
+      // Compact fragments stretch briefly along their motion, then fade.
+      particle.scale.set(width,this.reducedMotion?width:width*(1.15+Math.random()*1.25),width);
+      particle.userData.life = this.reducedMotion ? .15 : .18 + Math.random() * .28;
       particle.userData.duration = particle.userData.life;
       particle.userData.gravity = 4 + Math.random() * 5;
       particle.userData.velocity
         .copy(normal)
-        .multiplyScalar(1.4 + Math.random() * 4)
-        .add(new THREE.Vector3(
-          (Math.random() - 0.5) * 4,
-          Math.random() * 2.5,
-          (Math.random() - 0.5) * 4,
-        ));
+        .multiplyScalar((1.4 + Math.random() * 4)*(this.reducedMotion ? .25:1));
+      const velocity=particle.userData.velocity, scatter=this.reducedMotion ? .3:1;
+      velocity.x+=(Math.random()-.5)*4*scatter;
+      velocity.y+=Math.random()*2.5*scatter;
+      velocity.z+=(Math.random()-.5)*4*scatter;
+      this.tempDirection.copy(velocity);
+      if(this.tempDirection.lengthSq()>1e-8) particle.quaternion.setFromUnitVectors(UP,this.tempDirection.normalize());
+      else particle.quaternion.identity();
     }
   }
 
   spawnEnemyDeath(position, color = 0xff4e86, scale = 1) {
-    const flash = this.flashes.next();
-    flash.position.copy(position);
-    flash.material.color.set(color);
-    flash.scale.setScalar(1.4 * scale);
-    flash.userData.duration = 0.24;
-    flash.userData.life = flash.userData.duration;
+    if (this.screenFlash>0) {
+      const flash = this.flashes.next();
+      flash.position.copy(position);
+      flash.material.color.set(color);
+      flash.scale.setScalar(1.4*Math.min(2,Math.max(.15,scale))*(this.reducedMotion ? .65:1));
+      flash.userData.duration = this.reducedMotion ? .14 : .24;
+      flash.userData.life = flash.userData.duration;
+      flash.userData.startOpacity=this._flashOpacity(.9);
+      flash.material.opacity=flash.userData.startOpacity;
+    }
     this.spawnImpact(position, UP, color, Math.floor(18 * scale));
   }
 
@@ -164,7 +240,8 @@ export class EffectsSystem {
     ring.position.copy(position);
     ring.rotation.set(-Math.PI / 2, 0, 0);
     ring.material.color.set(color);
-    ring.scale.setScalar(0.1);
+    ring.material.opacity=this.reducedMotion ? .38:.8;
+    ring.scale.setScalar(this.reducedMotion?Math.max(.1,radius*3):.1);
     ring.userData.maxScale = radius * 4;
     ring.userData.duration = 0.55;
     ring.userData.life = ring.userData.duration;
@@ -197,7 +274,8 @@ export class EffectsSystem {
 
   spawnShiftPulse(position, radius = 30) {
     const ring = this.rings.next();
-    ring.position.copy(position).add(new THREE.Vector3(0, 0.08, 0));
+    ring.position.copy(position);
+    ring.position.y+=.08;
     ring.rotation.set(-Math.PI / 2, 0, 0);
     ring.material.color.set(0xd36bff);
     ring.material.opacity = 0.9;
@@ -241,7 +319,7 @@ export class EffectsSystem {
       particle.userData.life -= dt;
       particle.userData.velocity.y -= particle.userData.gravity * dt;
       particle.position.addScaledVector(particle.userData.velocity, dt);
-      particle.material.opacity = Math.max(0, particle.userData.life / particle.userData.duration);
+      particle.material.opacity = Math.max(0, particle.userData.life / particle.userData.duration) * particle.userData.startOpacity;
       particle.scale.multiplyScalar(Math.max(0.92, 1 - dt * 3));
       if (particle.userData.life <= 0) particle.visible = false;
     }
@@ -250,8 +328,8 @@ export class EffectsSystem {
       if (!flash.visible) continue;
       flash.userData.life -= dt;
       const ratio = Math.max(0, flash.userData.life / flash.userData.duration);
-      flash.material.opacity = ratio;
-      flash.scale.multiplyScalar(1 + dt * 5);
+      flash.material.opacity = ratio * (flash.userData.startOpacity??1);
+      if (!this.reducedMotion) flash.scale.multiplyScalar(1 + dt * 5);
       if (flash.userData.life <= 0) flash.visible = false;
     }
 
@@ -260,20 +338,28 @@ export class EffectsSystem {
       ring.userData.life -= dt;
       const elapsed = 1 - Math.max(0, ring.userData.life / ring.userData.duration);
       const target = ring.userData.maxScale ?? 12;
-      ring.scale.setScalar(Math.max(0.01, target * elapsed));
-      ring.material.opacity = Math.max(0, (1 - elapsed) * 0.8);
+      ring.scale.setScalar(Math.max(.01, target * (this.reducedMotion ? .76 : 1-Math.pow(1-elapsed,2))));
+      ring.material.opacity = Math.max(0, (1 - elapsed) * (this.reducedMotion ? .36:.8));
       if (ring.userData.life <= 0) ring.visible = false;
+    }
+    for (const halo of this.impactHalos.items) {
+      if(!halo.visible)continue;
+      halo.userData.life-=dt;
+      const ratio=Math.max(0,halo.userData.life/halo.userData.duration);
+      halo.material.opacity=ratio*halo.userData.startOpacity;
+      halo.scale.setScalar(.42+(.86*(1-ratio)));
+      if(halo.userData.life<=0)halo.visible=false;
     }
   }
 
   get activeCount() {
-    return [this.tracers, this.particles, this.flashes, this.rings]
-      .flatMap((pool) => pool.items)
-      .reduce((count, object) => count + Number(object.visible), 0);
+    let count=0;
+    for(const pool of [this.tracers,this.particles,this.flashes,this.rings,this.impactHalos]) for(const item of pool.items) count+=Number(item.visible);
+    return count;
   }
 
   reset() {
-    for (const pool of [this.tracers, this.particles, this.flashes, this.rings]) {
+    for (const pool of [this.tracers, this.particles, this.flashes, this.rings, this.impactHalos]) {
       for (const object of pool.items) object.visible = false;
     }
   }
@@ -283,7 +369,7 @@ export class EffectsSystem {
     this.unsubscribeSettings?.();
     this.unsubscribeSettings = null;
     this.scene.remove(this.group);
-    for (const pool of [this.tracers, this.particles, this.flashes, this.rings]) {
+    for (const pool of [this.tracers, this.particles, this.flashes, this.rings, this.impactHalos]) {
       for (const object of pool.items) object.material.dispose();
       pool.items[0]?.geometry?.dispose();
     }

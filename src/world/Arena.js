@@ -74,6 +74,7 @@ export class Arena {
     this.objectivePoints = [];
     this.sectors = [];
     this.navigationEdges = [];
+    this._navigationCache = null;
     this.shiftElements = { bridge: [], doors: [], cover: [] };
     this.platforms = [];
 
@@ -272,6 +273,7 @@ export class Arena {
     this.objectivePoints.length = 0;
     this.sectors.length = 0;
     this.navigationEdges.length = 0;
+    this._navigationCache = null;
     this.ringDefinitions = [];
     this.shiftElements = { bridge: [], doors: [], cover: [] };
     this.platforms = [];
@@ -1106,10 +1108,12 @@ export class Arena {
   _syncNavigationState() {
     const eastEnabled = this.shiftElements.bridge[0]?.state === 0;
     const westEnabled = this.shiftElements.bridge[1]?.state === 1;
+    let changed = false;
     for (const edge of this.navigationEdges) {
-      if (edge.kind === 'bridge-east') edge.enabled = eastEnabled;
-      if (edge.kind === 'bridge-west') edge.enabled = westEnabled;
+      const enabled = edge.kind === 'bridge-east' ? eastEnabled : edge.kind === 'bridge-west' ? westEnabled : edge.enabled;
+      if (edge.enabled !== enabled) { edge.enabled = enabled; changed = true; }
     }
+    if (changed) this._navigationCache = null;
   }
 
   /**
@@ -1280,43 +1284,78 @@ export class Arena {
       return destination;
     }
 
-    const enabledNodes = this.waypoints.filter((node) => node.enabled);
+    const graph = this._getNavigationGraph();
+    const enabledNodes = graph.enabledNodes;
     if (!enabledNodes.length) return destination;
-    const metric=(p,q)=> p.distanceToSquared(q)+(this.mapConfig.rift?4*(p.y-q.y)**2:0);
-    const nearest = (point) => enabledNodes.reduce((best, node) => (
-      metric(node.position,point) < metric(best.position,point) ? node : best
-    ), enabledNodes[0]);
+    const metric = (p, q) => p.distanceToSquared(q) + (this.mapConfig.rift ? 4 * (p.y-q.y)**2 : 0);
+    const nearest = (point) => {
+      let best = enabledNodes[0], score = metric(best.position, point);
+      for (let i = 1; i < enabledNodes.length; i++) {
+        const node = enabledNodes[i], value = metric(node.position, point);
+        if (value < score) { best = node; score = value; }
+      }
+      return best;
+    };
     const start = nearest(origin);
     let goal = nearest(destination);
 
     if (normalizedMode === 'flank') {
       const approach = origin.clone().sub(destination).setY(0).normalize();
-      const side = new THREE.Vector3(-approach.z, 0, approach.x);
-      goal = enabledNodes
-        .filter((node) => node.position.distanceTo(destination) > 7 && node.position.distanceTo(destination) < 22)
-        .sort((a, b) => b.position.clone().sub(destination).normalize().dot(side)
-          - a.position.clone().sub(destination).normalize().dot(side))[0] ?? goal;
+      const sideX = -approach.z, sideZ = approach.x;
+      let best = -Infinity;
+      for (const node of enabledNodes) {
+        const dx = node.position.x-destination.x, dy = node.position.y-destination.y, dz = node.position.z-destination.z;
+        const lengthSq = dx*dx + dy*dy + dz*dz;
+        if (lengthSq <= 49 || lengthSq >= 484) continue;
+        const score = (dx*sideX+dz*sideZ)/Math.sqrt(lengthSq);
+        if (score > best) { best = score; goal = node; }
+      }
     } else if (normalizedMode === 'retreat') {
-      goal = enabledNodes
-        .filter((node) => node.position.distanceTo(origin) < 24)
-        .sort((a, b) => b.position.distanceToSquared(destination) - a.position.distanceToSquared(destination))[0] ?? goal;
+      let best = -Infinity;
+      for (const node of enabledNodes) {
+        if (node.position.distanceToSquared(origin) >= 576) continue;
+        const score = node.position.distanceToSquared(destination);
+        if (score > best) { best = score; goal = node; }
+      }
     }
 
     const path = this._findPath(start.id, goal.id);
     if (path.length < 2) return goal.position.clone();
-    const next = this.waypoints.find((node) => node.id === path[1]);
-    return next?.position.clone() ?? goal.position.clone();
+    return graph.nodeMap.get(path[1])?.position.clone() ?? goal.position.clone();
+  }
+
+  // Dense arenas have hundreds of waypoints. The authored graph only changes
+  // on a map rebuild or phase bridge transition, so do not allocate adjacency
+  // and edge weights on every individual simulated agent update.
+  _getNavigationGraph() {
+    if (this._navigationCache) return this._navigationCache;
+    const nodeMap = new Map(this.waypoints.map((node) => [node.id, node]));
+    const enabledNodes = this.waypoints.filter(node => node.enabled);
+    const adjacency = new Map(this.waypoints.map(node => [node.id, []]));
+    for (const edge of this.navigationEdges) {
+      const a = nodeMap.get(edge.a), b = nodeMap.get(edge.b);
+      if (!edge.enabled || !a?.enabled || !b?.enabled) continue;
+      const cost = a.position.distanceTo(b.position);
+      adjacency.get(edge.a).push({ id: edge.b, cost });
+      adjacency.get(edge.b).push({ id: edge.a, cost });
+    }
+    return this._navigationCache = { nodeMap, enabledNodes, adjacency, paths: new Map() };
   }
 
   _findPath(startId, goalId) {
     if (startId === goalId) return [startId];
-    const nodeMap = new Map(this.waypoints.map((node) => [node.id, node]));
-    const adjacency = new Map(this.waypoints.map((node) => [node.id, []]));
-    for (const edge of this.navigationEdges) {
-      if (!edge.enabled || !nodeMap.get(edge.a)?.enabled || !nodeMap.get(edge.b)?.enabled) continue;
-      adjacency.get(edge.a)?.push(edge.b);
-      adjacency.get(edge.b)?.push(edge.a);
-    }
+    const { nodeMap, adjacency, paths } = this._getNavigationGraph();
+    if (!nodeMap.get(startId)?.enabled || !nodeMap.get(goalId)?.enabled) return [startId];
+    const key = `${startId}\u0000${goalId}`;
+    const existing = paths.get(key);
+    if (existing) { paths.delete(key); paths.set(key, existing); return existing.slice(); }
+    const remember = (path) => {
+      // Least recently used cache with a strict size bound. Caller receives an
+      // independent array; a later phase can never reuse an obsolete path.
+      if (paths.size >= 192) paths.delete(paths.keys().next().value);
+      paths.set(key, path.slice());
+      return path;
+    };
 
     const open = new Set([startId]);
     const cameFrom = new Map();
@@ -1331,12 +1370,11 @@ export class Arena {
           current = cameFrom.get(current);
           path.unshift(current);
         }
-        return path;
+        return remember(path);
       }
       open.delete(current);
-      for (const neighbor of adjacency.get(current) ?? []) {
-        const tentative = (g.get(current) ?? Infinity)
-          + nodeMap.get(current).position.distanceTo(nodeMap.get(neighbor).position);
+      for (const { id: neighbor, cost } of adjacency.get(current) ?? []) {
+        const tentative = (g.get(current) ?? Infinity) + cost;
         if (tentative >= (g.get(neighbor) ?? Infinity)) continue;
         cameFrom.set(neighbor, current);
         g.set(neighbor, tentative);
@@ -1344,7 +1382,7 @@ export class Arena {
         open.add(neighbor);
       }
     }
-    return [startId];
+    return remember([startId]);
   }
 
   getDebugData() {

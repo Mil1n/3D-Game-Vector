@@ -35,7 +35,7 @@ test('unsafe text and asset ids are escaped and cannot create executable markup'
 });
 test('contract rewards have own catalog and unlock requirements, not purchase or case actions',()=>{
  const state=getArmoryState(profile()),view=new ArmoryView({state,onAction:()=>{throw Error('must not emit purchase');}});
- assert.equal(state.items.filter(x=>x.exclusive).length,7);
+ assert.equal(state.items.filter(x=>x.exclusive&&x.series!=='archive').length,7);assert.equal(state.items.filter(x=>x.series==='archive').length,7);
  const shop=view.markup();assert.doesNotMatch(shop,/data-armory-id="contract-/);assert.match(shop,/За контракты <b>0 \/ 7/);
  view.tab='rewards';const rewards=view.markup();assert.match(rewards,/3 ежедневные печати/);assert.match(rewards,/НАГРАДА ЗА КОНТРАКТ/);assert.doesNotMatch(rewards,/data-armory-action="purchase"/);assert.equal(view.perform('purchase','contract-daybreak'),false);
  view.tab='case';assert.match(view.markup(),/точно 1\/20/);assert.doesNotMatch(view.markup(),/Рассвет дозора/);

@@ -5,6 +5,7 @@ import { getCampaignChapter } from '../configs/campaignConfigs.js';
 import { SCENARIO_CONFIGS, getDailyChallenge } from '../configs/modeConfigs.js';
 import { WEAPON_ORDER } from '../configs/weaponConfigs.js';
 import { normalizeContracts, settleContracts, contractUnlockedSkinIds, getContractState } from './contracts.js';
+import { normalizeOperatorArchive, settleOperatorArchive, archiveUnlockedSkinIds, getOperatorArchiveState } from './operatorArchive.js';
 
 export const CASE_PRICE = 50;
 export const DEFAULT_SKIN = 'default';
@@ -63,12 +64,13 @@ export function normalizeArmory(value = {}) {
   const spent = Math.min(earned, count(input.spent));
   const contracts=normalizeContracts(input.contracts);
   const purchased = Array.isArray(input.owned) ? input.owned.filter(id => VALID_SKINS.has(id)&&!VALID_SKINS.get(id).exclusive) : [];
-  const owned = [...new Set([...purchased,...contractUnlockedSkinIds(contracts)])];
+  const archive=normalizeOperatorArchive(input.archive),raidInventory=normalizeRaidInventory(input.raidInventory);
+  const owned = [...new Set([...purchased,...contractUnlockedSkinIds(contracts),...archiveUnlockedSkinIds(archive,raidInventory)])];
   const equipped = Object.fromEntries(WEAPON_ORDER.map(scope => {
     const id = input.equipped?.[scope];
     return [scope, owned.includes(id) ? id : DEFAULT_SKIN];
   }));
-  return { version:1, coins:earned-spent, earned, spent, owned, equipped, contracts, raidInventory:normalizeRaidInventory(input.raidInventory), activeRun:activeRun(input.activeRun) };
+  return { version:1, coins:earned-spent, earned, spent, owned, equipped, contracts, archive, raidInventory, activeRun:activeRun(input.activeRun) };
 }
 
 export function getArmoryState(profile = {}) {
@@ -79,7 +81,7 @@ export function getArmoryState(profile = {}) {
     coins:state.coins, earned:state.earned, spent:state.spent,
     owned:[...state.owned], equipped:{...state.equipped},
     items:ALL_SKIN_CATALOG.map(skin => ({...skin, owned:state.owned.includes(skin.id), caseChance:skin.exclusive||state.owned.includes(skin.id)?0:chance})),
-    contracts:getContractState(profile),
+    contracts:getContractState(profile), archive:getOperatorArchiveState(state.archive,state.raidInventory),
     casePrice:CASE_PRICE,
     caseRemaining:unowned.length,
     caseAffordable:unowned.length>0&&state.coins>=CASE_PRICE,
@@ -145,10 +147,16 @@ export function settleArmoryRun(profile,result,modeInfo={}, {accepted=true,now=n
   const verified=eligible&&Number.isSafeInteger(result.economyKills)?confirmed:0;
   const settled=settleContracts(state.contracts,{mode:ticket.mode,kills:verified,victory:result.victory,now});
   state.contracts=settled.state;
-  state.owned=[...new Set([...state.owned,...contractUnlockedSkinIds(state.contracts)])];
+  const previousArchive=new Set(archiveUnlockedSkinIds(state.archive,state.raidInventory));
   const raid=eligible&&ticket.mode==='raid'?settleRaidInventory(state.raidInventory,result,ticket,{now}):{state:state.raidInventory,bankedAwarded:0,artifactsAwarded:[]};
   state.raidInventory=raid.state;
-  return {profile:withArmory(profile,state),coinsAwarded,contractsAwarded:settled.awards,raidBankedAwarded:raid.bankedAwarded,raidArtifactsAwarded:raid.artifactsAwarded,raidAccepted:raid.accepted===true};
+  if(eligible&&(ticket.mode!=='raid'||raid.accepted===true))state.archive=settleOperatorArchive(state.archive,{identity:ticket,result,verified});
+  const archiveIds=archiveUnlockedSkinIds(state.archive,state.raidInventory);
+  state.owned=[...new Set([...state.owned,...contractUnlockedSkinIds(state.contracts),...archiveIds])];
+  // Existing results path already emits an array of earned rewards; retain
+  // its backward-compatible field and include archive awards by distinct kind.
+  const archiveAwards=getOperatorArchiveState(state.archive,state.raidInventory).milestones.filter(item=>item.complete&&!previousArchive.has(item.skinId)).map(item=>({...item,kind:'archive',name:item.reward}));
+  return {profile:withArmory(profile,state),coinsAwarded,contractsAwarded:[...settled.awards,...archiveAwards],raidBankedAwarded:raid.bankedAwarded,raidArtifactsAwarded:raid.artifactsAwarded,raidAccepted:raid.accepted===true};
 }
 
 // Rejection sampling produces an exact uniform integer, including catalog

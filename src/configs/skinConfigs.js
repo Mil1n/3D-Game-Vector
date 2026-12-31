@@ -43,5 +43,18 @@ export const CONTRACT_SKIN_CATALOG = Object.freeze([
  reward('contract-strider','Хроника разлома','#523b3b','#be9472','#24212e','#eea894',18,'#f8cba6',.4,.51,'Бронза с геометрической летописью.','15 подтверждённых боёв'),
  reward('contract-atlas','Атлас','#24515f','#89d1d9','#142e45','#8cf9f0',19,'#c6fce9',.27,.62,'Бирюзовый титан и картографические линии.','5 разных боевых режимов'),
 ]);
-export const ALL_SKIN_CATALOG = Object.freeze([...SKIN_CATALOG,...CONTRACT_SKIN_CATALOG]);
+// Milestone-exclusive finishes are not sold and never enter a case.
+const archive=(id,name,color,plate,dark,accent,pattern,patternColor,secondaryColor,description,source,rarity='legendary')=>Object.freeze({
+ ...finish(id,name,rarity,null,color,plate,dark,accent,pattern,patternColor,.28,.66,description,secondaryColor),series:'archive',exclusive:true,source,
+});
+export const ARCHIVE_SKIN_CATALOG=Object.freeze([
+ archive('breach-pathfinder','Пыль звёзд','#283d65','#8ca9d2','#16243c','#c8f7ff',28,'#507eaa','#f2e7c2','Кобальтовый металл, звёздная пыль и координатная сетка.','Победы на 3 разных картах','rare'),
+ archive('breach-atlas','Сердце комплекса','#38204f','#b48adc','#231432','#edc8ff',29,'#7d4bb4','#8dffe1','Фиолетовый сплав с переливчатыми узлами и бирюзовой разметкой.','Победы на всех 8 картах'),
+ archive('breach-resonance','Двойной резонанс','#244d51','#8bd7c5','#132c38','#fff4ba',30,'#51bf91','#ffc878','Мята и янтарь, пересекающиеся волны двух частот.','Обе ветки экспедиции','epic'),
+ archive('breach-extractor','Городской призрак','#2e353f','#b2b9c9','#101923','#b6ecff',31,'#537597','#92e8d8','Стальная эмаль, светящиеся ночные контуры.','3 успешные эвакуации Night City','epic'),
+ archive('breach-warden','Печать хранителя','#67332d','#ebba7a','#25191b','#ffe3a3',32,'#c38b4e','#ffebbb','Красная бронза, сегменты печати и золотой кант.','Победа в арене боссов · ≥4 раунда'),
+ archive('breach-overload','Перегрузка','#3f285a','#aa76dd','#1c1938','#eaff74',33,'#8352bc','#d5f86b','Фиолетовые панели с прерывистыми импульсами лайма.','10 завершённых раундов Натиска','epic'),
+ archive('breach-eternity','Абсолют','#dadace','#fff4d8','#262637','#b6f6ff',34,'#8e98d2','#3b8fba','Светлая эмаль, индиго и сияющие орбиты Абсолюта.','20 завершённых раундов Натиска'),
+]);
+export const ALL_SKIN_CATALOG = Object.freeze([...SKIN_CATALOG,...CONTRACT_SKIN_CATALOG,...ARCHIVE_SKIN_CATALOG]);
 export const ALL_SKIN_BY_ID = Object.freeze(Object.fromEntries(ALL_SKIN_CATALOG.map(skin=>[skin.id,skin])));

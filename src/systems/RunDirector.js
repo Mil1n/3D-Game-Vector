@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createEndlessWave, makeEndlessOffers, ENDLESS_BOSSES, ENDLESS_MAX_ALIVE, ENDLESS_REST_SECONDS } from '../configs/endlessConfig.js';
 import { RAID_TIME_LIMIT } from '../configs/raidConfig.js';
 import { getCampaignChapter } from '../configs/campaignConfigs.js';
 import { ENEMY_CONFIGS } from '../configs/enemyConfigs.js';
 import { GAME_CONFIG } from '../configs/gameConfig.js';
 import { RiftEvents, RIFT_PROFILES } from './RiftEvents.js';
+import { WORLD_EVENT_PROFILES } from '../configs/worldEventProfiles.js';
 import { createModeInfo, modeMetadata, modeRandom, SCENARIO_CONFIGS, SURVIVAL_WAVE_SECONDS } from '../configs/modeConfigs.js';
 
 const PHASES = Object.freeze({
@@ -52,10 +54,9 @@ const INTERLUDE_COPY = Object.freeze({
   },
 });
 
-const BOSS_SEQUENCE = Object.freeze(['night-overseer', 'foundry-titan', 'frost-archon', 'orbital-leviathan']);
+const BOSS_SEQUENCE = ENDLESS_BOSSES;
 const challengeModes = new Set(['boss-rush', 'endless']);
-const REST_SECONDS = 5;
-const endlessRoster = Object.freeze(['trooper','hunter','sentinel','skitter']);
+const REST_SECONDS = ENDLESS_REST_SECONDS;
 
 const AMBIENT_SHIFT_DELAY = 76;
 const AMBIENT_SHIFT_JITTER = 12;
@@ -189,11 +190,18 @@ export class RunDirector {
       this.scene.add(fragment);
       return fragment;
     });
+    this.storyArchiveVisual = makeFragmentVisual();
+    this.storyArchiveVisual.name = 'story-archive-marker';
+    this.storyArchiveVisual.userData.halo.material.color.setHex(0xa6ffb5);
+    this.storyArchiveVisual.visible = false;
+    this.scene.add(this.storyArchiveVisual);
     this.temp = new THREE.Vector3();
     this.riftModifier = null;
     this.riftEvents = new RiftEvents({scene:this.scene,player:this.player,eventBus:this.eventBus,
       onModifier:(modifier)=>{this.riftModifier=modifier;this.applyAnomalyMovement();},
       onReward:(reward)=>this.applyRiftReward(reward),
+      getEventTargets:position=>this.getWorldEventTargets(position),
+      canReachEventTarget:(target,position)=>this.arena?.hasLineOfSight?.(position,target)??false,
       canDiscover:(secret,position)=>{
         const gate=Number.isInteger(secret.gateIndex)?this.arena?.shiftElements?.doors?.[secret.gateIndex]:null;
         if(gate && gate.states?.[gate.state]?.position?.y>=this.arena.mapConfig.shifts.doors.closedY-.1)return false;
@@ -245,11 +253,31 @@ export class RunDirector {
     this.chapter = getCampaignChapter(this.modeInfo.chapterId);
     this.storyPlayed = new Set();
     this.storyTransmission = null;
+    this.storyGuardianIndex = 0;
+    this.storyGuardianId = null;
+    this.storyGuardianDefeated = false;
+    this.storyGuardiansCompleted = 0;
+    this.storyGuardianRest = null;
+    const secret = this.chapter && this.arena?.mapConfig?.rift?.secrets?.[0];
+    this.storyArchive = secret && Array.isArray(secret.position) ? {
+      id:secret.id, gateIndex:secret.gateIndex, point:new THREE.Vector3(...secret.position),
+    } : null;
+    this.storyEvidenceFound = false;
+    this.storyArchiveVisual.visible = false;
+    if (this.storyArchive) this.storyArchiveVisual.position.copy(this.storyArchive.point).add(new THREE.Vector3(0,.8,0));
+    // Night City's concluding chapter is an extended traversal with multiple
+    // stages, two sequential guardians and a final extraction.
+    if(this.chapter?.guardians) this.maxDurationSeconds=Math.max(this.maxDurationSeconds,900);
     this.roundsCompleted = 0;
     this.roundTargets = new Set();
     this.roundTotal = 0;
     this.roundQueue = [];
     this.roundRest = 0;
+    this.endlessRound=null;
+    this.endlessNextContract=null;
+    this.endlessOffers=[];
+    this.endlessBonusCount=0;
+    this.endlessBonusScore=0;
     this.checkpointsCompleted = 0;
     this.wave = 0;
     this.recordEligible = !this.customCourse;
@@ -283,7 +311,11 @@ export class RunDirector {
     for (const fragment of this.fragments) fragment.visible = false;
     this.setAnomaly(null);
     const riftRandom=this.modeInfo.seed!==null?modeRandom(this.modeInfo.seed,'rift-events'):this.random;
-    this.riftEvents.reset({mapConfig:this.riftProfile?this.arena?.mapConfig:null, combat:this.modeInfo.combat, random:riftRandom});
+    const worldEvents=!this.tutorial&&this.modeInfo.mode!=='daily'&&!!WORLD_EVENT_PROFILES[this.arena?.mapId];
+    // Use the independent seeded event stream where the mode carries a seed;
+    // daily challenge mechanics and earlier records remain unchanged.
+    this.riftEvents.reset({mapConfig:(this.riftProfile||worldEvents)?this.arena?.mapConfig:null,
+      combat:this.modeInfo.combat,random:riftRandom,worldEvents,weatherSeed:this.modeInfo.seed??0});
   }
 
   start() {
@@ -344,6 +376,7 @@ export class RunDirector {
     this.matchTime += dt;
     this.phaseTime += dt;
     this.riftEvents.update(dt);
+    if(this.chapter) this.updateStoryArchive(dt);
     if(this.raidPlan){this.updateRaid(dt,input);return;}
     if(this.expeditionPlan){this.updateExpedition(dt,input);return;}
     if (!this.modeInfo.combat) {
@@ -358,7 +391,7 @@ export class RunDirector {
       this.updateSurvival(dt);
       return;
     }
-    if (challengeModes.has(this.modeInfo.mode)) { this.updateChallenge(dt); return; }
+    if (challengeModes.has(this.modeInfo.mode)) { this.updateChallenge(dt,input); return; }
     if (this.matchTime >= this.maxDurationSeconds) {
       this.matchTime = this.maxDurationSeconds;
       this.end(false, 'Окно эвакуации закрыто');
@@ -465,6 +498,82 @@ export class RunDirector {
     });
   }
 
+  updateStoryArchive(dt) {
+    if (!this.storyArchive || this.storyEvidenceFound) return;
+    const archive=this.storyArchive;
+    const managed=this.riftEvents.secrets?.some(s=>s.id===archive.id);
+    // Existing RIFT secret rewards and visuals are authoritative. For the city
+    // finale, use the same gated archive geometry even without a RIFT profile.
+    if(managed){
+      if(!this.riftEvents.discovered?.has(archive.id))return;
+    }else{
+      const p=this.player.position;
+      const gate=Number.isInteger(archive.gateIndex)?this.arena?.shiftElements?.doors?.[archive.gateIndex]:null;
+      const closed=Boolean(gate && gate.states?.[gate.state]?.position?.y>=this.arena.mapConfig.shifts.doors.closedY-.1);
+      const close=this.horizontalDistance(p,archive.point);
+      const vertical=Math.abs(p.y-archive.point.y-1);
+      const target=archive.point.clone().add(new THREE.Vector3(0,.8,0));
+      const available=!closed && close<=6 && vertical<2.8 && (this.arena?.hasLineOfSight?.(p,target)??true);
+      this.storyArchiveVisual.visible=available;
+      if(available){this.storyArchiveVisual.rotation.y+=dt*1.3;this.storyArchiveVisual.userData.halo.rotation.z+=dt*.7;}
+      if(!available||close>=1.6||vertical>=1.8)return;
+      if(this.riftProfile)this.applyRiftReward('secret');
+      else {this.player.heal?.(18);this.player.addArmor?.(12);this.weaponSystem.addAmmo?.(24);this.stats.score+=350;}
+    }
+    this.storyEvidenceFound=true;
+    this.storyArchiveVisual.visible=false;
+    const record=this.chapter.archive;
+    this.storyTransmission={speaker:'Архив',text:record.text,chapterId:this.chapter.id,phase:'archive-found'};
+    this.eventBus?.emit?.('director:story',this.storyTransmission);
+    this.eventBus?.emit?.('director:announcement',{title:record.title.toUpperCase(),detail:'Дополнительная запись восстановлена',duration:4.5});
+    this.pushHUD(true);
+  }
+
+  getStoryGuardians() {
+    return this.chapter?.guardians ?? [{type:this.riftProfile?.boss??'warden',point:2,scale:1}];
+  }
+
+  spawnStoryGuardian() {
+    const guardians=this.getStoryGuardians();
+    const guardian=guardians[this.storyGuardianIndex];
+    if(!guardian)return false;
+    const position=this.getObjectivePoint(guardian.point);
+    const target=this.enemySystem.spawn(guardian.type,position,{healthScale:guardian.scale??1});
+    this.storyGuardianId=target?.id??null;
+    this.storyGuardianDefeated=false;
+    this.storyGuardianRest=null;
+    this.setObjective({
+      type:'boss',title:guardians.length>1?`ПЕЧАТЬ ${this.storyGuardianIndex+1}/${guardians.length} // ${ENEMY_CONFIGS[guardian.type].name.toUpperCase()}`:
+        'ЭЛИТНАЯ ЦЕЛЬ // '+ENEMY_CONFIGS[guardian.type].name.toUpperCase(),
+      detail:guardians.length>1?'Снимите обе печати последовательно':'Победите хранителя, чтобы открыть эвакуацию',
+      duration:1,radius:5,position,
+    });
+    this.eventBus?.emit?.('director:announcement',{title:this.objective.title,detail:'Элитная сигнатура // несколько фаз поведения',duration:4});
+    if(!this.storyGuardianId){this.recordEligible=false;this.end(false,'Контур хранителя не ответил');return false;}
+    return true;
+  }
+
+  updateStoryGuardian(dt) {
+    const guardians=this.getStoryGuardians();
+    if(!this.storyGuardianDefeated)return;
+    if(this.storyGuardianRest===null){
+      this.storyGuardiansCompleted+=1;
+      if(this.storyGuardiansCompleted>=guardians.length){this.objective.progress=1;this.completeObjective();return;}
+      this.storyGuardianRest=2.5;
+      this.storyGuardianId=null;
+      this.objective.progress=.5;
+      this.objective.title='ПЕЧАТЬ СНЯТА // СИНХРОНИЗАЦИЯ';
+      this.objective.detail='Следующая сигнатура через 3 с';
+      this.player.heal?.(30);this.player.addArmor?.(25);this.weaponSystem.addAmmo?.(100);
+      this.playStoryLine('guardian');
+      this.pushHUD(true);
+      return;
+    }
+    this.storyGuardianRest-=dt;
+    this.objective.detail=`Следующая сигнатура через ${Math.max(0,Math.ceil(this.storyGuardianRest))} с`;
+    if(this.storyGuardianRest<=0){this.storyGuardianIndex+=1;this.spawnStoryGuardian();this.pushHUD(true);}
+  }
+
   beginChallengeRound() {
     this.wave = this.roundsCompleted + 1;
     this.phase = this.modeInfo.mode === 'boss-rush' ? PHASES.HUNT : PHASES.ESCALATION;
@@ -472,38 +581,117 @@ export class RunDirector {
     this.roundRest = 0;
     this.roundTargets.clear();
     const boss = this.modeInfo.mode === 'boss-rush';
-    this.roundQueue = boss
-      ? [BOSS_SEQUENCE[this.roundsCompleted]]
-      : Array.from({ length: Math.min(12, 3 + this.wave) }, (_, index) =>
-          endlessRoster[(index + Math.floor(this.wave / 2)) % Math.min(endlessRoster.length, 2 + Math.floor(this.wave / 2))]);
-    if (!boss && this.wave % 5 === 0) this.roundQueue[this.roundQueue.length - 1] = BOSS_SEQUENCE[(this.wave / 5 - 1) % BOSS_SEQUENCE.length];
+    this.endlessRound=null;
+    this.endlessOffers=[];
+    if(!boss){
+      const plan=createEndlessWave({seed:this.modeInfo.seed??0,mapId:this.modeInfo.mapId,wave:this.wave,contractId:this.endlessNextContract});
+      this.setAnomaly(ANOMALIES.find(item=>item.id===plan.anomaly)??null);
+      this.endlessRound={plan,startDamage:this.stats.damageTaken,startHeadshots:this.stats.headshots,signalHold:0,signalCaptured:false,bonusCompleted:false,settled:false};
+      this.endlessNextContract=null;
+    }
+    this.roundQueue = boss ? [BOSS_SEQUENCE[this.roundsCompleted]] : [...this.endlessRound.plan.queue];
     this.roundTotal = this.roundQueue.length;
     this.objective = {
-      type: 'challenge', title: boss ? `СТРАЖ ${this.wave}/${BOSS_SEQUENCE.length} // ${ENEMY_CONFIGS[this.roundQueue[0]].name.toUpperCase()}` : `НАТИСК // ВОЛНА ${this.wave}`,
+      type: 'challenge', title: boss ? `СТРАЖ ${this.wave}/${BOSS_SEQUENCE.length} // ${ENEMY_CONFIGS[this.roundQueue[0]].name.toUpperCase()}` : `НАТИСК // ВОЛНА ${this.wave} · ${this.endlessRound.plan.style.toUpperCase()}`,
       detail: 'Раунд начался', progress: 0, position: this.player.position.clone(), radius: 0, duration: 1,
     };
     this.objectiveVisual.visible = false;
+    const bonus=this.endlessRound?.plan.bonus;
+    if(bonus?.kind==='signal'){
+      this.objective.position.copy(this.getObjectivePoint(bonus.pointIndex));
+      this.objective.endlessSignalActive=true;
+      this.objective.radius=3;
+      this.objectiveVisual.position.copy(this.objective.position);
+      this.objectiveVisual.userData.ring.material.color.set(0x67f5ff);
+      this.objectiveVisual.userData.beam.material.color.set(0x67f5ff);
+      this.objectiveVisual.userData.core.material.emissive.set(0x67f5ff);
+      this.objectiveVisual.visible=true;
+    }
     this.fillChallengeRound();
     if (!this.running) return;
     this.eventBus?.emit?.('director:phase', { phase: this.phase, label: this.objective.title });
-    this.eventBus?.emit?.('director:announcement', { title: this.objective.title, detail: boss ? 'Победите стража, чтобы открыть следующий раунд.' : 'Уничтожьте весь состав волны.', duration: 3.5 });
+    this.eventBus?.emit?.('director:announcement', { title: this.objective.title, detail: boss ? 'Победите стража, чтобы открыть следующий раунд.' : `Уничтожьте весь состав волны. ${this.currentAnomaly?.description??''} ${this.endlessBonusDescription()}`, duration: 3.5 });
   }
 
   fillChallengeRound() {
     // Limit live objects even in a long session. New targets enter as earlier
     // targets fall. Only the exact spawned target IDs count toward the round.
-    while (this.roundQueue.length && this.roundTargets.size < 6
+    while (this.roundQueue.length && this.roundTargets.size < ENDLESS_MAX_ALIVE
       && (this.enemySystem.activeCount ?? 0) < 8) {
       const type = this.roundQueue[0];
       const position = this.modeInfo.mode === 'boss-rush' ? this.getObjectivePoint(2) : null;
-      const spawned = this.enemySystem.spawn(type, position);
-      if (!spawned?.id) { this.recordEligible = false; this.end(false, 'Не удалось создать противника'); return; }
+      const plan=this.endlessRound?.plan;
+      const options=plan?{healthScale:type===plan.boss?plan.bossHealth:plan.ordinaryHealth}:{};
+      const spawned = this.enemySystem.spawn(type, position, options);
+      if (!spawned?.id || this.roundTargets.has(spawned.id)) { this.recordEligible = false; this.end(false, 'Не удалось создать противника'); return; }
       this.roundQueue.shift();
       this.roundTargets.add(spawned.id);
     }
   }
 
-  updateChallenge(dt) {
+  endlessBonusDescription(){
+    const round=this.endlessRound,bonus=round?.plan.bonus;
+    if(!bonus)return '';
+    const achieved=round.bonusCompleted;
+    const suffix=achieved?' · выполнено':` · +${bonus.score} очк.`;
+    switch(bonus.kind){
+      case 'time':return `Бонус: время ${Math.max(0,Math.ceil(bonus.seconds-this.phaseTime))} с${this.phaseTime>bonus.seconds?' · срок вышел':suffix}`;
+      case 'damage':return `Бонус: без урона${this.stats.damageTaken>round.startDamage?' · потерян':suffix}`;
+      case 'precision':return `Бонус: точность ${Math.min(bonus.headshots,this.stats.headshots-round.startHeadshots)}/${bonus.headshots}${suffix}`;
+      case 'signal':return `Бонус: сигнал ${round.signalCaptured?'1/1':'0/1 · узел E'}${suffix}`;
+      default:return '';
+    }
+  }
+
+  updateEndlessBonus(dt,input){
+    const round=this.endlessRound,bonus=round?.plan.bonus;
+    if(!bonus || round.settled)return;
+    if(bonus.kind==='signal' && !round.signalCaptured){
+      const inRange=this.horizontalDistance(this.player.position,this.objective.position)<=this.objective.radius && Math.abs(this.player.position.y-this.objective.position.y)<=2.6;
+      const interacting=inRange&&Boolean(input?.isDown?.('interact'));
+      round.signalHold=interacting?Math.min(bonus.seconds,round.signalHold+dt):Math.max(0,round.signalHold-dt*.42);
+      this.eventBus?.emit?.('director:interact',inRange?{text:'УДЕРЖИВАЙТЕ E // СИГНАЛ НАТИСКА',active:interacting,progress:round.signalHold/bonus.seconds}:null);
+      if(round.signalHold>=bonus.seconds){
+        round.signalCaptured=true;
+        this.objective.endlessSignalActive=false;
+        this.objectiveVisual.visible=false;
+        this.eventBus?.emit?.('director:interact',null);
+        this.eventBus?.emit?.('director:announcement',{title:'СИГНАЛ ПОЛУЧЕН',detail:'Зачистите волну, чтобы начислить бонус.',duration:2});
+      }
+    }
+    if(bonus.kind==='precision')round.bonusCompleted=this.stats.headshots-round.startHeadshots>=bonus.headshots;
+    else if(bonus.kind==='signal')round.bonusCompleted=round.signalCaptured;
+  }
+
+  settleEndlessBonus(){
+    const round=this.endlessRound,bonus=round?.plan.bonus;
+    if(!round||round.settled)return;
+    round.settled=true;
+    if(bonus){
+      if(bonus.kind==='time')round.bonusCompleted=this.phaseTime<=bonus.seconds;
+      if(bonus.kind==='damage')round.bonusCompleted=this.stats.damageTaken===round.startDamage;
+      if(round.bonusCompleted){
+        this.endlessBonusCount++;
+        this.endlessBonusScore+=bonus.score;
+        this.stats.score+=bonus.score;
+        this.eventBus?.emit?.('director:announcement',{title:'КОНТУР ВЫПОЛНЕН',detail:`+${bonus.score} бонусных очков`,duration:3});
+      }
+    }
+    this.objective.endlessSignalActive=false;
+    this.objectiveVisual.visible=false;
+    this.setAnomaly(null);
+    this.eventBus?.emit?.('director:interact',null);
+  }
+
+  offerEndlessContract(){
+    const upgrades=this.upgradeSystem.rollChoices(3);
+    this.endlessOffers=makeEndlessOffers(this.modeInfo.seed??0,this.modeInfo.mapId,this.wave+1,upgrades);
+    this.pendingUpgrade=true;
+    this.afterUpgrade=null;
+    this.eventBus?.emit?.('director:upgrade-request',{title:'ПЕРЕДЫШКА // ВЫБОР КОНТУРА',options:this.endlessOffers});
+  }
+
+  updateChallenge(dt,input){
     if ((this.player.health ?? 1) <= 0) { this.end(false, this.player.lastDamageCause ?? 'Попытка завершена'); return; }
     this.comboTimer -= dt;
     if (this.comboTimer <= 0 && this.combo > 1) this.combo = 1;
@@ -514,10 +702,13 @@ export class RunDirector {
     } else {
       this.fillChallengeRound();
       if (!this.running) return;
+      this.updateEndlessBonus(dt,input);
+      this.animateObjective(dt);
       const outstanding = this.roundQueue.length + this.roundTargets.size;
       this.objective.progress = 1 - outstanding / this.roundTotal;
-      this.objective.detail = `Осталось целей: ${outstanding}/${this.roundTotal}`;
+      this.objective.detail = [`Осталось целей: ${outstanding}/${this.roundTotal}`,this.endlessBonusDescription()].filter(Boolean).join(' · ');
       if (outstanding === 0) {
+        this.settleEndlessBonus();
         this.roundsCompleted += 1;
         this.stats.objectives = this.roundsCompleted;
         this.stats.score += 300 + Math.min(this.wave, 20) * 50;
@@ -534,7 +725,8 @@ export class RunDirector {
         this.roundRest = REST_SECONDS;
         this.objective.title = 'ПЕРЕДЫШКА // РЕСУРСЫ ВОССТАНОВЛЕНЫ';
         this.objective.detail = `Следующий раунд через ${REST_SECONDS} с`;
-        this.requestUpgrade('НАГРАДА РАУНДА');
+        if(this.modeInfo.mode==='endless')this.offerEndlessContract();
+        else this.requestUpgrade('НАГРАДА РАУНДА');
       }
     }
     this.refreshModeHUD(dt);
@@ -853,7 +1045,8 @@ export class RunDirector {
   getModeMetadata() {
     return {...modeMetadata(this.modeInfo, {
       checkpointsCompleted: this.checkpointsCompleted, wave: this.wave, roundsCompleted: this.roundsCompleted, recordEligible: this.recordEligible,
-    }),...(this.expeditionPlan?{expedition:this.getExpeditionState(),expeditionBranch:this.expeditionBranch?.id??null,expeditionCompleted:this.expeditionCompleted}:{} ),
+    }),...(this.modeInfo.mode==='endless'?{endlessSeed:this.modeInfo.seed,endlessBonusCount:this.endlessBonusCount,endlessBonusScore:this.endlessBonusScore,endlessStyle:this.endlessRound?.plan.style??null,endlessContract:this.endlessRound?.plan.contractName??null}:{}),...(this.expeditionPlan?{expedition:this.getExpeditionState(),expeditionBranch:this.expeditionBranch?.id??null,expeditionCompleted:this.expeditionCompleted}:{} ),
+    ...(this.chapter?{storyEvidence:this.storyEvidenceFound,storyGuardiansCompleted:this.storyGuardiansCompleted,storyGuardiansTotal:this.getStoryGuardians().length}:{}),
     ...(this.raidPlan?{raid:this.getRaidState(),raidCarried:this.raidCarried,raidBanked:this.raidBanked,raidCacheIds:[...this.raidCacheIds],raidArtifactIds:[...this.raidArtifactIds],raidExtracted:this.raidExtracted,raidExitId:this.raidExitId,raidCachesCollected:this.raidCacheIds.length,raidRequired:this.raidPlan.required,raidRequiredCaches:this.raidPlan.requiredCaches}:{} )};
   }
 
@@ -911,6 +1104,7 @@ export class RunDirector {
       objective.detail = `Собрано осколков: ${collected}/${this.fragments.length}`;
       if (collected >= this.fragments.length) this.completeObjective();
     } else if (objective.type === 'boss') {
+      if(this.chapter){this.updateStoryGuardian(dt);return;}
       objective.progress = this.enemySystem.eliteAlive ? objective.progress : 1;
       if (objective.progress >= 1) this.completeObjective();
     } else if (objective.type === 'extract') {
@@ -1031,7 +1225,7 @@ export class RunDirector {
     this.phaseTime = 0;
     const escalation=this.scenario.escalation ?? this.riftProfile?.escalation;
     const collect = escalation === 'collect' || (escalation !== 'hold' && this.random() < 0.5);
-    if (collect) this.beginCollectObjective();
+    if (collect) this.beginCollectObjective(this.chapter?.id==='breach'?[1,4,5]:undefined);
     else this.setObjective({
       type: 'hold',
       title: 'УДЕРЖИВАТЬ РЕЗОНАТОР',
@@ -1058,8 +1252,8 @@ export class RunDirector {
     this.scheduleNextAmbientShift();
     this.setObjective({
       type: 'extract',
-      title: 'УДЕРЖИВАТЬ КАНАЛ ЭВАКУАЦИИ',
-      detail: 'Доберитесь до выхода и удерживайте позицию',
+      title: this.chapter?.id==='breach'?'ЗАКРЫТЬ РЕЗЕРВНЫЙ РАЗЛОМ':'УДЕРЖИВАТЬ КАНАЛ ЭВАКУАЦИИ',
+      detail: this.chapter?.id==='breach'?'Доставьте код к транспортному узлу и сохраняйте канал':'Доберитесь до выхода и удерживайте позицию',
       duration: this.difficulty === 'easy' ? 24 : this.difficulty === 'hard' ? 38 : 31,
       radius: 4.5,
       position: this.getObjectivePoint(3),
@@ -1188,8 +1382,36 @@ export class RunDirector {
     }:null);
   }
 
+  getWorldEventTargets(position){
+    if(!position?.isVector3||!this.arena?.getSurfaceHeight||!this.arena?.hasLineOfSight)return [];
+    const map=this.arena.mapConfig;
+    const unsafe=[...(map.hazards?.zones??[]),...(map.explosives??[]),...(map.traversal?.launchPads??[]),...(map.traversal?.launchPads??[]).map(p=>p.landingTarget).filter(Boolean),...(map.traversal?.speedBoosters??[])];
+    const main=this.objective?.position;
+    const candidates=(this.arena.waypoints??[]).map(w=>w.position).filter(p=>{
+      if(!p?.isVector3||Math.abs(p.y-position.y)>1.4)return false;
+      const distance=p.distanceTo(position);
+      if(distance<8||distance>30||main?.isVector3&&main.distanceTo(p)<6)return false;
+      return unsafe.every(h=>{
+        const q=h.position??h.center;
+        if(!Array.isArray(q)||q.length<3)return true;
+        const radius=Math.max(2,Number(h.radius)||2,Array.isArray(h.size)?Math.max(...h.size.map(Number))/2:0);
+        return Math.abs(p.y-q[1])>3||Math.hypot(p.x-q[0],p.z-q[2])>radius+3;
+      });
+    }).sort((a,b)=>a.distanceToSquared(position)-b.distanceToSquared(position));
+    const valid=[];
+    // Bounded work only once per event. Verify the actual supporting surface
+    // and current unobstructed line before showing any world marker.
+    for(const p of candidates.slice(0,20)){
+      const y=this.arena.getSurfaceHeight(p,{currentY:p.y,above:1.1,below:2.3});
+      if(!Number.isFinite(y)||Math.abs(y+1.05-p.y)>.75)continue;
+      if(!this.arena.hasLineOfSight(position,p))continue;
+      valid.push(p.clone());if(valid.length>=6)break;
+    }
+    return valid;
+  }
+
   applyRiftReward(reward){
-    if(!this.running||!this.modeInfo.combat||!this.riftProfile)return;
+    if(!this.running||!this.modeInfo.combat||!this.riftEvents?.profile)return;
     if(reward==='health'||reward==='secret')this.player.heal?.(reward==='secret'?18:12);
     if(reward==='armor'||reward==='secret')this.player.addArmor?.(reward==='secret'?12:16);
     if(['ammo','secret','combo'].includes(reward))this.weaponSystem.addAmmo?.(reward==='secret'?24:reward==='combo'?8:20);
@@ -1198,7 +1420,7 @@ export class RunDirector {
 
   suspendRiftEvents(){this.riftEvents?.suspend();}
   resumeRiftEvents(){this.riftEvents?.resume();}
-  stopRiftEvents(){this.riftEvents?.stop();if(this.riftProfile)this.setAnomaly(null);if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;for(const marker of this.raidMarkers){marker.visible=false;marker.visual.visible=false;}}
+  stopRiftEvents(){this.riftEvents?.stop();if(this.storyArchiveVisual)this.storyArchiveVisual.visible=false;if(this.riftEvents?.profile)this.setAnomaly(null);if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;for(const marker of this.raidMarkers){marker.visible=false;marker.visual.visible=false;}}
 
   requestUpgrade(title, after = null) {
     if (this.pendingUpgrade) return;
@@ -1214,6 +1436,19 @@ export class RunDirector {
 
   selectUpgrade(id) {
     if (!this.pendingUpgrade) return false;
+    if(this.endlessOffers.length){
+      const option=this.endlessOffers.find(candidate=>candidate.id===id);
+      if(!option)return false;
+      if(option.upgradeId && !this.upgradeSystem.apply(option.upgradeId))return false;
+      this.endlessOffers=[];
+      this.endlessNextContract=option.contractId;
+      this.pendingUpgrade=false;
+      this.afterUpgrade=null;
+      if(option.contractId==='recovery'){this.player.heal?.(15);this.player.addArmor?.(15);}
+      this.eventBus?.emit?.('director:upgrade-complete',{id});
+      this.eventBus?.emit?.('director:announcement',{title:option.name.toUpperCase(),detail:'Контур выбран для следующей волны.',duration:2.5});
+      return true;
+    }
     const applied = this.upgradeSystem.apply(id);
     if (!applied) return false;
     this.pendingUpgrade = false;
@@ -1228,6 +1463,12 @@ export class RunDirector {
     this.phase = PHASES.HUNT;
     this.phaseTime = 0;
     this.scheduleNextAmbientShift();
+    if(this.chapter){
+      if(!this.spawnStoryGuardian())return;
+      this.enemySystem.spawn(this.riftProfile?.regular[0]??'hunter');
+      this.eventBus?.emit?.('director:phase',{phase:this.phase,label:PHASE_LABELS[this.phase]});
+      return;
+    }
     const position = this.getObjectivePoint(2);
     this.enemySystem.spawn(this.riftProfile?.boss ?? 'warden', position);
     this.enemySystem.spawn(this.riftProfile?.regular[0] ?? 'hunter');
@@ -1287,7 +1528,8 @@ export class RunDirector {
       this.enemySystem.damageInRadius(event.position, 2.8, blast, { source: 'upgrade', weapon: 'headshotExplosion' });
     }
     if(this.expeditionPlan&&event.id===this.expeditionGuardianId)this.expeditionGuardianDefeated=true;
-    if (!this.expeditionPlan && event.elite && this.phase === PHASES.HUNT && this.objective?.type === 'boss') this.objective.progress = 1;
+    if (this.chapter && event.elite && this.phase === PHASES.HUNT && this.objective?.type==='boss' && event.id===this.storyGuardianId) this.storyGuardianDefeated=true;
+    if (!this.chapter && !this.expeditionPlan && event.elite && this.phase === PHASES.HUNT && this.objective?.type === 'boss') this.objective.progress = 1;
     this.pushHUD(true);
   }
 
@@ -1422,7 +1664,7 @@ export class RunDirector {
       xp: this.stats.experience,
       score: this.stats.score,
       objectives: this.stats.objectives,
-      ...(this.riftProfile?{rift: this.riftEvents.snapshot()}:{}),
+      ...(this.riftEvents?.profile?{rift: this.riftEvents.snapshot()}:{}),
       ...(this.storyTransmission ? { storyTransmission: this.storyTransmission } : {}),
       difficulty: this.difficulty,
       bestStyleRank: momentum.bestRank ?? 'D',
@@ -1445,6 +1687,9 @@ export class RunDirector {
         if(this.objective)this.objective.detail=this.raidDebrief;
       }
     }
+    if(victory&&this.chapter?.guardians&&this.recordEligible&&this.storyGuardiansCompleted<this.chapter.guardians.length){
+      victory=false;cause='Резервный контур ещё активен';
+    }
     if (victory) this.playStoryLine('complete');
     this.running = false;
     this.stopRiftEvents();
@@ -1452,6 +1697,7 @@ export class RunDirector {
     this.pendingTransition = null;
     this.objectiveVisual.visible = false;
     if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;
+    this.storyArchiveVisual.visible=false;
     for (const fragment of this.fragments) fragment.visible = false;
     this.eventBus?.emit?.('director:interact', null);
     this.eventBus?.emit?.('director:ended', { victory, cause, stats: this.getStats() });
@@ -1509,6 +1755,8 @@ export class RunDirector {
       this.expeditionChoiceVisual.traverse(object=>{object.geometry?.dispose?.();object.material?.dispose?.();});
       this.expeditionChoiceVisual=null;
     }
+    this.scene.remove(this.storyArchiveVisual);
+    this.storyArchiveVisual.traverse(object=>{object.geometry?.dispose?.();object.material?.dispose?.();});
     this.scene.remove(this.objectiveVisual);
     this.objectiveVisual.traverse((object) => {
       object.geometry?.dispose?.();

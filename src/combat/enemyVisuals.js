@@ -693,7 +693,7 @@ function animateHunter(enemy, parts, time, motion) {
 function animateWarden(enemy, parts, time, motion) {
   animateLegs(parts.legs, time, motion, 0.19, 5.1);
   const orbWindup = windupFor(enemy, 'orbVolley');
-  const hazardWindup = Math.max(windupFor(enemy, 'hazard'), windupFor(enemy,'breach'));
+  const hazardWindup = Math.max(windupFor(enemy, 'hazard'), windupFor(enemy,'breach'),windupFor(enemy,'signature'));
   const recovery = Math.max(recoveryFor(enemy, 'orbVolley'), recoveryFor(enemy, 'hazard'));
   const phase = enemy.elitePhase ?? 1;
   restoreTransform(parts.crown);
@@ -762,7 +762,7 @@ export function updateEnemyVisual(enemy, dt) {
     : 0;
   const indicator=parts.evolutionIndicator;
   if(indicator){
-    const windup=enemy.pendingAttack?.support===true;
+    const windup=enemy.pendingAttack?.support===true||enemy.pendingAttack?.signature===true||enemy.pendingAttack?.selfRecharge===true;
     const exposed=(enemy.exposedFor??0)>0;
     const warded=(enemy.wardRemaining??0)>0;
     indicator.visible=!enemy.dead&&(windup||exposed||warded);

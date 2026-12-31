@@ -1097,3 +1097,10 @@ textarea:focus-visible {outline:2px solid var(--cyan);outline-offset:3px}
 .armory-menu-card h3{margin:8px 0;color:#ffe2a1;font-size:1rem}.armory-menu-card p{color:#aeccd8;font-size:.75rem;margin:10px 0}
 .armory-menu-progress{height:5px;border-radius:5px;background:#0d1822;overflow:hidden}.armory-menu-progress i{height:100%;display:block;background:linear-gradient(90deg,#d9ac5d,#f9e4ac)}
 @media(max-width:600px){.armory-menu-button small{display:none}.armory-menu-button{padding:6px 8px;min-width:49px;justify-content:center}}
+
+/* THE BREACH // Interlude forecast adds one short line to existing cards. */
+.upgrade-card .endless-forecast { margin-top: 10px; color: var(--rarity, var(--cyan)); }
+.upgrade-card:has(.endless-forecast) { padding-bottom: 65px; min-height: max(410px, min(440px, 54vh)); }
+@media (max-width: 760px) {
+  .upgrade-card:has(.endless-forecast) { min-height: 285px; }
+}

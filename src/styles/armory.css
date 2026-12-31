@@ -164,3 +164,20 @@
  .armory-footer .armory-mobile-open{display:block;flex:1;min-width:0;border:1px solid #68cfc0;border-radius:6px;background:#285b57;color:#e4ffef;padding:8px 5px;font-size:.73rem;font-weight:700;cursor:pointer}
  .armory-footer:has(.armory-mobile-open) .button-compact{flex:0 0 auto}
 }
+
+/* THE BREACH career dossier; compact cards remain readable in embedded OS. */
+.dossier-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:12px}
+.dossier-heading h3 {margin:.3rem 0;color:#e3f6ff;font-size:1.35rem}
+.dossier-heading p,.dossier-card p {margin:.35rem 0;color:#b1c7d7;font-size:.81rem;line-height:1.4}
+.dossier-heading>b {color:#b4edec;border:1px solid #416d73;background:#193740;padding:10px 12px;border-radius:8px;white-space:nowrap;font-size:1.15rem}
+.dossier-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin:12px 0}
+.dossier-card {padding:12px;border:1px solid #385366;border-radius:9px;background:linear-gradient(145deg,#172e3b,#142131);min-width:0}
+.dossier-card.is-complete {border-color:#5a9c8b;background:linear-gradient(145deg,#203f40,#162b34)}
+.dossier-card>span {font-size:.64rem;letter-spacing:.085em;color:#9ce3d6}
+.dossier-card h4 {margin:5px 0;color:#dbf5ff;font-size:.95rem}
+.dossier-card small {font-size:.72rem;color:#bed3e0;display:block;margin-top:8px}
+.dossier-progress {height:5px;background:#0a1926;border-radius:5px;overflow:hidden;margin-top:10px}
+.dossier-progress i {display:block;height:100%;background:linear-gradient(90deg,#4ba1c4,#a1f3de);border-radius:5px}
+.armory-reward-title {margin:1.2rem 0 .45rem;font-size:1.05rem;color:#d4eef5}
+.armory-dossier {margin-top:0}
+@media(max-width:500px){.dossier-heading{align-items:center}.dossier-heading>b{font-size:.9rem;padding:8px}.dossier-grid{grid-template-columns:1fr}}

@@ -36,7 +36,7 @@ import { UpgradeSystem } from '../systems/UpgradeSystem.js';
 import { AchievementSystem } from '../systems/AchievementSystem.js';
 import { UIManager } from '../ui/UIManager.js';
 import { GAME_CONFIG } from '../configs/gameConfig.js';
-import { ENEMY_CONFIGS } from '../configs/enemyConfigs.js';
+import { ENEMY_CONFIGS, isEliteEnemy } from '../configs/enemyConfigs.js';
 import { createModeInfo, modeRandom, getDailyChallenge } from '../configs/modeConfigs.js';
 
 const PLAYING_STATES = new Set([GAME_STATES.PLAYING, GAME_STATES.TUTORIAL]);
@@ -291,6 +291,8 @@ export class Game {
       camera: this.sceneManager.camera,
       eventBus: this.eventBus,
       quality: settings.graphics.particles,
+      reducedMotion: settings.accessibility.reducedMotion,
+      screenFlash: settings.accessibility.screenFlash,
     });
     this.enemies = new EnemySystem({
       scene: this.sceneManager.scene,
@@ -491,6 +493,7 @@ export class Game {
     });
 
     on('director:hud', (hud) => {
+      this.sceneManager?.setWorldAtmosphere?.(hud.rift?.weather??null);
       const parkour=this.player?.getParkourState?.() ?? {};
       this.lastHud = { ...this.lastHud, ...hud, ...parkour, parkourEnabled:Boolean(this.arena?.mapConfig?.rift), classState:this.player?.getClassState?.(), coinPending:this.economyEligible&&this.economyRunReady?Math.min(this.armoryKillIds?.size??0,this.director?.stats?.kills??0):null };
       this.ui.updateHUD(this.lastHud);
@@ -501,7 +504,7 @@ export class Game {
         alternatives: objective?.type==='route-choice'?objective.choices:[],
         target: this.matchModeInfo?.mode==='raid'?null:objective?.type === 'collect'
           ? this.director?.fragments?.find(fragment => fragment.visible)?.position ?? null
-          : ['activate','hold','extract','checkpoint'].includes(objective?.type) ? objective.position : null,
+          : (['activate','hold','extract','checkpoint'].includes(objective?.type)||objective?.endlessSignalActive) ? objective.position : null,
       });
     });
     on('player:class-ability-started',state=>{
@@ -632,6 +635,14 @@ export class Game {
           : 'body';
       this.ui.setHitmarker({ ...impact, type });
       this.audio?.playCombatConfirmation?.(impact);
+    });
+    on('enemy:signature', ({ type, name, hint, duration } = {}) => {
+      if (!isEliteEnemy(type) || typeof name !== 'string' || typeof hint !== 'string') return;
+      this.ui?.showToast?.({type:'warning',title:name,message:hint,duration:Math.min(4800,Math.max(1800,Number(duration||0)*1000+1200))});
+    });
+    on('enemy:interrupted', ({ type, attack } = {}) => {
+      if (attack !== 'signature' || !isEliteEnemy(type)) return;
+      this.ui?.showToast?.({type:'success',title:'ПРОТОКОЛ ПРЕРВАН',message:'Хранитель временно уязвим.',duration:1800});
     });
     on('enemy:killed', ({ id, type, headshot, score }) => {
       // Only a real dead actor from this simulation contributes. A repeated
@@ -781,9 +792,9 @@ export class Game {
     this.debug.registerCommand('filloverdrive', () => {this.economyEligible=false;return this.debug.hooks.fillOverdrive();}, 'charge Overdrive');
   }
 
-  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic', chapterId = null, expeditionSeed, raidSeed } = {}) {
+  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic', chapterId = null, expeditionSeed, raidSeed, endlessSeed } = {}) {
     if (this.disposed) return;
-    const modeOptions = { difficulty, tutorial, mapId: mapId ?? map ?? this.matchMapId, mode, dailyDate, scenarioId, chapterId, expeditionSeed, raidSeed };
+    const modeOptions = { difficulty, tutorial, mapId: mapId ?? map ?? this.matchMapId, mode, dailyDate, scenarioId, chapterId, expeditionSeed, raidSeed, endlessSeed };
     if (modeOptions.mapId === WORKSHOP_ID && mode !== 'practice') modeOptions.mapId='night-district';
     let modeInfo;
     try { modeInfo = createModeInfo(modeOptions); }
@@ -862,6 +873,8 @@ export class Game {
     this.enemies.setDifficulty(this.matchDifficulty);
     this.cityInteractions?.reset();
     this.enemies.setExpeditionAI?.(['expedition','raid'].includes(modeInfo.mode));
+    // Signature combat remains opt-in: deterministic daily and tutorial records are unchanged.
+    this.enemies.setBreachAI?.(['story','expedition','raid','boss-rush','endless','survival','run'].includes(modeInfo.mode));
     if (modeInfo.seed !== null) {
       this.enemies.random = modeRandom(modeInfo.seed, 'npc');
       this.upgrades.random = modeRandom(modeInfo.seed, 'upgrades');
@@ -1025,7 +1038,7 @@ export class Game {
     return this.startMatch({
       difficulty: this.matchDifficulty, mapId: this.matchMapId, tutorial: false,
       mode: modeInfo?.mode === 'tutorial' ? 'run' : modeInfo?.mode,
-      dailyDate: modeInfo?.dailyDate ?? undefined, scenarioId: modeInfo?.scenarioId ?? 'classic', chapterId:modeInfo?.chapterId, expeditionSeed:modeInfo?.mode==='expedition'?modeInfo.seed:undefined,raidSeed:modeInfo?.mode==='raid'?modeInfo.seed:undefined,
+      dailyDate: modeInfo?.dailyDate ?? undefined, scenarioId: modeInfo?.scenarioId ?? 'classic', chapterId:modeInfo?.chapterId, expeditionSeed:modeInfo?.mode==='expedition'?modeInfo.seed:undefined,raidSeed:modeInfo?.mode==='raid'?modeInfo.seed:undefined,endlessSeed:modeInfo?.mode==='endless'?modeInfo.seed:undefined,
     });
   }
 
@@ -1035,6 +1048,7 @@ export class Game {
     if(abandoned) void abandoned.then(id=>id?this.save?.cancelEconomyRun?.(id):null).catch(()=>{});
     this.resetSimulationTiming();
     this.director?.stopRiftEvents?.();
+    this.sceneManager?.setWorldAtmosphere?.(null);
     this.adaptiveQualityReduced = false;
     this.lowFpsTime = 0;
     this.highFpsTime=0;
@@ -1121,7 +1135,7 @@ export class Game {
     this.highFpsTime=0;
     this.adaptiveScale=1;
     this.sceneManager?.setAdaptiveResolution?.(1);
-    if (this.effects && settings.graphics?.particles) this.effects.quality = settings.graphics.particles;
+    this.effects?.applySettings?.(settings);
     this.cameraFov?.applySettings(settings, { immediate: true });
     this.cameraShake?.applySettings(settings);
     this.hitStop?.applySettings(settings);
@@ -1369,9 +1383,14 @@ export class Game {
       this.highFpsTime=0;
     }
     // Hysteresis and long recovery avoid resize thrashing; saved settings stay unchanged.
-    if(auto && this.highFpsTime>20 && (this.adaptiveScale??1)<1){
-      this.adaptiveScale=this.adaptiveScale<.8?.85:1;
-      this.sceneManager?.setAdaptiveResolution?.(this.adaptiveScale);
+    if(this.highFpsTime>20){
+      if(auto && (this.adaptiveScale??1)<1){
+        this.adaptiveScale=this.adaptiveScale<.8?.85:1;
+        this.sceneManager?.setAdaptiveResolution?.(this.adaptiveScale);
+      } else if(this.adaptiveQualityReduced){
+        this.adaptiveQualityReduced=false;
+        if(this.effects)this.effects.quality=this.settings.get('graphics.particles','medium');
+      }
       this.highFpsTime=0;
     }
   }

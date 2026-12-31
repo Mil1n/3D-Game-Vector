@@ -895,6 +895,8 @@ export class ArenaScenery {
         atmosphereTime: {value:0},
         cityDaylight:{value:0},
         cityWeather:{value:.71},
+        breachTint:{value:new THREE.Color(0x87a9bf)},
+        breachWeather:{value:0},breachKind:{value:0},breachTime:{value:0},
         zenith: { value: new THREE.Color(this.theme.zenith) },
         haze: { value: new THREE.Color(this.theme.haze) },
       },
@@ -907,12 +909,34 @@ export class ArenaScenery {
       fragmentShader: `varying vec3 vDirection;
         uniform vec3 horizon; uniform vec3 zenith; uniform vec3 haze;
         uniform float atmosphereVariant; uniform float atmosphereDetail; uniform float atmosphereTime; uniform float cityDaylight; uniform float cityWeather;
+        uniform vec3 breachTint; uniform float breachWeather; uniform float breachKind; uniform float breachTime;
         float hash21(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         float noise2(vec2 p) {
           vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
           return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y);
         }
         float mistBands(vec2 p) { return .55*noise2(p)+.28*noise2(p*2.08)+.12*noise2(p*4.1); }
+        vec3 breachSky(vec3 color,vec2 directionUV,float azimuth,float height){
+          if(breachKind<.5)return color;
+          float amount=clamp(breachWeather,0.0,1.0);
+          float hazeFactor=exp(-pow((height-.12)*4.0,2.0));
+          // Smooth cloud cover remains legible even with low graphics.
+          float cloud=atmosphereDetail>.5?mistBands(directionUV*vec2(11.,16.)+vec2(breachTime*.014,0.)):0.4;
+          color=mix(color,breachTint*.58,amount*clamp(cloud*.75+hazeFactor*.18,0.0,.62));
+          color+=breachTint*.035*hazeFactor;
+          if(atmosphereDetail>.5&&amount>.03){
+            // Weather lives exclusively in the sky, not a screen overlay or
+            // a particle collider: roofs and gameplay silhouettes stay clear.
+            float speed=breachKind<1.5?.7:breachKind<2.5?-.08:.13;
+            vec2 grid=vec2(azimuth*(breachKind<1.5?1024.:540.)+height*32.,height*(breachKind<1.5?24.:113.)+breachTime*speed);
+            vec2 cell=floor(grid),f=fract(grid);
+            float hit=step(1.-amount*.025,hash21(cell));
+            float shape=breachKind<1.5?(1.-smoothstep(.025,.12,abs(f.x-.5)))*smoothstep(.12,.45,f.y)*(1.-smoothstep(.6,.95,f.y)):
+              (1.-smoothstep(.04,breachKind>3.5?.25:.14,length(f-.5)));
+            color+=breachTint*hit*shape*amount*(breachKind>3.5?.62:.44);
+          }
+          return color;
+        }
         void main() {
           vec3 ray = normalize(vDirection);
           float height = clamp(ray.y, 0.0, 1.0);
@@ -983,6 +1007,7 @@ export class ArenaScenery {
                 color+=vec3(.78,.84,1.0)*spark*(1.0-planet);
               }
             }
+            color=breachSky(color,directionUV,azimuth,height);
             gl_FragColor=vec4(color,1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -1006,6 +1031,7 @@ export class ArenaScenery {
             float star=step(.992,hash21(cell))*max(0.0,1.0-length(fract(starGrid)-.5)*7.0);
             color+=vec3(.54,.70,1.0)*star*smoothstep(.10,.4,height)*(1.0-edge);
           }
+          color=breachSky(color,directionUV,azimuth,height);
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
