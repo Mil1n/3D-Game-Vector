@@ -409,9 +409,9 @@ export class Game {
         }catch(error){this.ui.rebirthView?.complete?.({ok:false});this.ui.showToast({type:'warning',title:'Облик',message:'Не удалось сохранить оформление.'});}
       }
     });
-    on('ui:armory-open',()=>{
+    on('ui:armory-open',(tab)=>{
       this.returnToMenu();
-      this.ui.showArmory?.();
+      this.ui.showArmory?.(tab);
     });
     on('ui:resume', () => void this.resume());
     on('ui:restart', () => void this.restartMatch());
@@ -636,9 +636,13 @@ export class Game {
     on('enemy:killed', ({ id, type, headshot, score }) => {
       // Only a real dead actor from this simulation contributes. A repeated
       // death notification cannot add a second coin, and debug disqualifies.
+      const before=this.armoryKillIds?.size??0;
       if(this.economyEligible && this.director?.running && typeof id==='string' && this.enemies?.enemies?.some(e=>e.id===id&&e.dead===true)) this.armoryKillIds?.add(id);
+      const pending=this.economyEligible&&this.economyRunReady?Math.min(this.armoryKillIds?.size??0,this.director?.stats?.kills??0):null;
+      const gained=Number.isFinite(pending)&&(this.armoryKillIds?.size??0)>before;
+      if(Number.isFinite(pending))this.lastHud={...this.lastHud,coinPending:pending};
       const labels = { trooper: 'Штурмовик', hunter: 'Охотник', warden: 'Страж Разлома' };
-      this.ui.updateHUD({ killfeed: { id, enemy: labels[type] ?? ENEMY_CONFIGS[type]?.name ?? type, headshot, score } });
+      this.ui.updateHUD({ ...(Number.isFinite(pending)?{coinPending:pending}:{}),killfeed: { id, enemy: labels[type] ?? ENEMY_CONFIGS[type]?.name ?? type, headshot, score,coin:gained?1:0 } });
     });
     on('player:damaged', ({ direction, health, armor }) => {
       this.ui.updateHUD({ damageDirection: direction, health, armor });
@@ -667,6 +671,11 @@ export class Game {
     });
     on('player:slideStarted', () => this.advanceTutorialWhen(2));
     on('combat:shot', () => this.advanceTutorialWhen(3));
+    on('weapon:state',(weapon={})=>{
+      if(!PLAYING_STATES.has(this.state.state))return;
+      const hud={ammo:weapon.ammo,reserve:weapon.reserve,magazine:weapon.magazine,weapon:weapon.name??weapon.weapon,weaponId:weapon.id,reload:weapon.reload,reloadProgress:weapon.reloadProgress,reloadAutomatic:weapon.reloadAutomatic,autoReloadEnabled:weapon.autoReloadEnabled,ammoStatus:weapon.ammoStatus};
+      this.lastHud={...this.lastHud,...hud};this.ui?.updateHUD?.(hud);
+    });
     on('weapon:reload-start', () => this.advanceTutorialWhen(4));
     on('director:objective-complete', () => this.advanceTutorialWhen(5));
     on('upgrade:applied', () => this.advanceTutorialWhen(6, true));
@@ -882,7 +891,7 @@ export class Game {
     });
     this.economyRunPromise=pending;
     void pending.then(ticket=>{
-      if(this.economyRunPromise===pending){this.economyRunReady=Boolean(ticket);if(!ticket)this.economyEligible=false;}
+      if(this.economyRunPromise===pending){this.economyRunReady=Boolean(ticket);if(!ticket)this.economyEligible=false;else if(this.economyEligible){const coins=Math.min(this.armoryKillIds?.size??0,this.director?.stats?.kills??0);this.ui?.updateHUD?.({coinPending:coins});}}
     });
     this.lastHud = {};this.cityPromptKey=null;this.lastRaidArtifactCue=0;
     this.tutorialStep = 0;

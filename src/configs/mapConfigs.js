@@ -1,5 +1,6 @@
 import { RIFT_MAPS } from './riftMaps.js';
 import { NIGHT_CITY } from './nightCity.js';
+import { createWorldProps } from './worldProps.js';
 import { WORKSHOP_ID, getWorkshopMap } from '../world/workshopMap.js';
 const deepFreeze = (value) => {
   Object.freeze(value);
@@ -483,11 +484,12 @@ const FRACTURE_YARD = {
 
 export const DEFAULT_MAP_ID = NULL_LATTICE.id;
 
+const dressed=map=>({...map,worldProps:createWorldProps(map.id,map.foundation)});
 export const MAP_CONFIGS = deepFreeze({
-  [NULL_LATTICE.id]: NULL_LATTICE,
-  [ZENITH_FORGE.id]: ZENITH_FORGE,
-  [FRACTURE_YARD.id]: FRACTURE_YARD,
-  ...Object.fromEntries(RIFT_MAPS.map(map=>[map.id,map])),
+  [NULL_LATTICE.id]: dressed(NULL_LATTICE),
+  [ZENITH_FORGE.id]: dressed(ZENITH_FORGE),
+  [FRACTURE_YARD.id]: dressed(FRACTURE_YARD),
+  ...Object.fromEntries(RIFT_MAPS.map(map=>[map.id,dressed(map)])),
   [NIGHT_CITY.id]: NIGHT_CITY,
 });
 

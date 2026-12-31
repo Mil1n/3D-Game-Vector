@@ -478,7 +478,18 @@ export class Arena {
   }
 
   _buildConfiguredBoxes() {
-    for (const box of this.mapConfig.geometryBoxes) {
+    const cityGroups=new Map();
+    for (const box of [...this.mapConfig.geometryBoxes,...(this.mapConfig.worldProps??[])]) {
+      if(box.role==='city-prop'||box.role==='world-prop'){
+        const material=box.material??'structure';
+        if(!cityGroups.has(material))cityGroups.set(material,[]);
+        cityGroups.get(material).push({
+          name:box.name.toLowerCase(),size:new THREE.Vector3().fromArray(box.size),position:new THREE.Vector3().fromArray(box.position),
+          rotation:box.rotation?new THREE.Euler(...box.rotation):new THREE.Euler(0,box.rotationY??0,0),
+          userData:{arenaWall:box.wall??false,arenaSurface:box.surface??false,cover:material==='cover',role:box.role,ramp:false},
+        });
+        continue;
+      }
       const size = new THREE.Vector3().fromArray(box.size);
       const position = new THREE.Vector3().fromArray(box.position);
       const rotation = box.rotation
@@ -500,6 +511,7 @@ export class Arena {
         ramp: box.name.endsWith('_RAMP'),
       });
     }
+    for(const [material,transforms] of cityGroups)this._addInstancedBoxes((this.mapConfig.city?'CITY_PROPS_':'WORLD_PROPS_')+material.toUpperCase(),transforms,this.materials[material]??this.materials.structure);
   }
 
   _buildCentralSpire() {

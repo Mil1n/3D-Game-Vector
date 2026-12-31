@@ -573,3 +573,16 @@ test('parkour and rift HUD is optional, clears, and reports the active run state
   ui._renderRiftHUD({parkourEnabled:false,doubleJumpAvailable:true,rift:null});
   assert.equal(parkour.hidden,true);assert.equal(rift.hidden,true);
 });
+
+test('HUD clearly distinguishes automatic reload, out of reserves, and explicit manual reload setting',()=>{
+  const {ui,element}=createHudUpdateHarness();
+  ui.updateHUD({ammo:0,reserve:25,magazine:30,reload:true,reloadAutomatic:true,autoReloadEnabled:true,ammoStatus:'auto-reload',reloadProgress:.5});
+  assert.equal(element('[data-hud="reload-status"]').textContent,'АВТОПЕРЕЗАРЯДКА 50%');
+  assert.equal(element('[data-hud="reload-key"]').textContent,'AUTO');
+  ui.updateHUD({ammo:0,reserve:0,reload:false,reloadAutomatic:false,ammoStatus:'empty-reserve'});
+  assert.equal(element('[data-hud="reload-status"]').textContent,'НЕТ ПАТРОНОВ');
+  ui.updateHUD({ammo:0,reserve:12,autoReloadEnabled:false,ammoStatus:'empty-magazine'});
+  assert.equal(element('[data-hud="reload-status"]').textContent,'ПЕРЕЗАРЯДИТЕ');
+  ui.updateHUD({ammo:12,reserve:0,autoReloadEnabled:true,ammoStatus:'ready'});
+  assert.equal(element('[data-hud="reload-status"]').textContent,'АВТО · ВКЛ');
+});

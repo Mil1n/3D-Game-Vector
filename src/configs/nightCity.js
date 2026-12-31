@@ -80,6 +80,107 @@ const gateEntries=[{position:[-90,2,-5.5],startOpen:false,rotationY:0},{position
 const bridges=[{position:[0,.35,-74],rotationY:Math.PI/2,activeY:.35,inactiveY:-4.2,size:[5.5,.7,14],startActive:true},{position:[0,.35,74],rotationY:Math.PI/2,activeY:.35,inactiveY:-4.2,size:[5.5,.7,14],startActive:false}];
 const breakables=[[-92,-65],[92,-65],[-92,65],[92,65],[-94,16],[94,16]].map(([x,z],i)=>({id:id+'-scenery-'+i,position:[x,0,z],kind:i%2?'crate':'glass'}));
 const objectives=[[-48,.6,-43],[48,upper+.6,-43],[-53,.6,5],[65,.6,-5],[-48,roof+.6,53],[48,.6,53],[-10,.6,-33],[10,.6,33]].map(position=>({position,y:position[1]}));
+// Collision-backed urban fixtures. Layout is checked against authored
+// routes and reserved interactables before the ground navigation grid is
+// generated. Each visual component has an identically sized Cannon box.
+const cityProps=[];
+const routeSamples=[];
+function reserveSegment(a,b){
+  const n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/.6));
+  for(let i=0;i<=n;i++)routeSamples.push(a.map((x,j)=>x+(b[j]-x)*i/n));
+}
+for(const building of buildings){
+  const [x,,z]=building.position,[bw,,bd]=building.size;
+  reserveSegment([x,1.05,z-bd/2-3],[x,1.05,z+bd/2+3]);
+  reserveSegment([x,1.05,z],[x-Math.sign(x)*(bw/2+7),1.05,z]);
+}
+for(const r of upperPaths){
+  for(const path of [r.first,r.second])for(let i=1;i<path.length;i++)reserveSegment(path[i-1],path[i]);
+  const path=[r.upperOuter,r.upper,r.portal,r.balcony,r.turn,r.second[0],r.roofEntry,r.roof];
+  for(let i=1;i<path.length;i++)reserveSegment(path[i-1],path[i]);
+}
+for(const z of [-48,48])reserveSegment([-54,roof+1.05,z],[54,roof+1.05,z]);
+for(const lift of platforms){
+  reserveSegment([lift.position[0],1.05,lift.position[2]],[lift.position[0],lift.topY+1.05,lift.position[2]]);
+  reserveSegment([lift.position[0],lift.topY+1.05,lift.position[2]],[lift.position[0]-Math.sign(lift.position[0])*10,lift.topY+1.05,lift.position[2]]);
+}
+const forbidden=[
+  ...objectives.map(o=>({p:o.position,r:2.8})),...breakables.map(b=>({p:b.position,r:3.1})),
+  ...doors.map(b=>({p:b.position,r:4.2})),...gateEntries.map(b=>({p:b.position,r:5.0})),
+  ...coverEntries.flatMap(b=>[{p:b.position,r:3},{p:b.alternate,r:3}]),
+  ...bridges.map(b=>({p:b.position,r:6})),...platforms.map(b=>({p:b.position,r:4.2})),
+  ...buildings.map(b=>({p:b.position,r:3.2})),
+  {p:[0,0,0],r:8},{p:[0,0,-50],r:6},{p:[102,0,60],r:5},{p:[102,0,48],r:6},
+  {p:[-102,0,60],r:6},{p:[-22,0,-12],r:3},{p:[22,0,12],r:3},{p:[0,0,-82],r:3.5},
+  {p:[0,0,85],r:5},{p:[-100,0,82],r:5},{p:[100,0,82],r:5},{p:[0,0,-84],r:4},{p:[0,0,58],r:4},
+  {p:[-103,0,0],r:4},{p:[103,0,0],r:4},{p:secret,r:6}
+];
+function extent(box){
+  const [sx,sy,sz]=box.size,theta=box.rotation?.[0]??0,c=Math.abs(Math.cos(theta)),s=Math.abs(Math.sin(theta));
+  return [sx/2,(c*sy+s*sz)/2,(c*sz+s*sy)/2];
+}
+function unobstructedProp(candidate){
+  const p=candidate.position,e=extent(candidate),bottom=p[1]-e[1],top=p[1]+e[1],pad=.6;
+  if(Math.abs(p[0])+e[0]>hw-3||Math.abs(p[2])+e[2]>hd-3)return false;
+  if(forbidden.some(({p:q,r})=>q[1]+1.8>bottom&&q[1]-1<top&&Math.hypot(Math.max(0,Math.abs(p[0]-q[0])-e[0]),Math.max(0,Math.abs(p[2]-q[2])-e[2]))<r))return false;
+  if(routeSamples.some(q=>q[1]+.9>bottom&&q[1]-.9<top&&Math.abs(q[0]-p[0])<e[0]+1.05&&Math.abs(q[2]-p[2])<e[2]+1.05))return false;
+  return !geom.some(box=>{
+    const q=box.position,f=extent(box);
+    // Exact contact with a supporting roof/floor is permitted; any genuine
+    // overlapping volume, or obstructed neighboring face, is rejected.
+    return bottom<q[1]+f[1]-.04&&top>q[1]-f[1]+.04&&
+      Math.abs(p[0]-q[0])<e[0]+f[0]+pad&&Math.abs(p[2]-q[2])<e[2]+f[2]+pad;
+  });
+}
+function prop(id,kind,x,y,z,parts){
+  const candidates=parts.map(([part,dx,dy,dz,sx,sy,sz,material='structure'])=>({
+    name:'URBAN_'+id.toUpperCase()+'_'+part.toUpperCase(),part,position:[x+dx,y+dy,z+dz],size:[sx,sy,sz],material
+  }));
+  if(!candidates.every(unobstructedProp))return false;
+  for(const c of candidates){
+    addBox(c.name,...c.position,...c.size,'city-prop',c.material,true,false);
+    cityProps.push({id,kind,part:c.part,name:c.name,position:c.position,size:c.size,material:c.material});
+  }
+  return true;
+}
+const solid=(part,sx,sy,sz,material='cover')=>[[part,0,sy/2,0,sx,sy,sz,material]];
+const benchParts=[['seat',0,.42,0,1.15,.84,3.0,'cover'],['back',-.43,1.06,0,.24,.68,3.0,'structure']];
+const lampParts=[['base',0,.17,0,.76,.34,.76],['post',0,2.4,0,.35,4.4,.35],['head',0,4.62,0,1.3,.34,.76]];
+const signalParts=[['post',0,1.64,0,.28,3.1,.28],['head',0,3.43,0,.63,.88,.40]];
+for(const sign of [-1,1]){
+  const side=sign<0?'W':'E';
+  for(const z of [-72,-44,-10,10,44,72])prop(side+'_lamp_'+z,'streetlight',sign*30,0,z,lampParts);
+  for(const z of [-31,31])prop(side+'_signal_'+z,'traffic',sign*28.5,0,z,signalParts);
+  for(const z of [-55,-15,15,55])prop(side+'_bench_'+z,'bench',sign*33,0,z,benchParts);
+  for(const z of [-70,70])prop(side+'_planter_'+z,'planter',sign*35.5,0,z,solid('bed',2.4,1.02,2.6));
+  prop(side+'_kiosk','kiosk',sign*34,0,2.8,solid('cabinet',2.8,2.35,2.3,'structure'));
+  for(const z of [-42,42])prop(side+'_bollards_'+z,'barrier',sign*84,0,z,solid('barrier',.75,.95,3.3));
+}
+// Low planted islands frame the plaza without blocking the central reactor
+// or north-south boulevard. Their lush hedge boxes are real solid cover.
+for(const sx of [-1,1])for(const sz of [-1,1]){
+  const edge=sx<0?'W':'E',key=edge+'_'+(sz<0?'N':'S');
+  prop('plaza_'+key,'planter',sx*14.2,0,sz*11.2,[['bed',0,.38,0,3.8,.76,3.0,'cover'],['hedge',0,1.02,0,3.15,.52,2.4,'cover']]);
+  prop('plaza_seat_'+key,'bench',sx*19.5,0,sz*11.2,benchParts);
+  prop('avenue_planter_'+key,'planter',sx*11.8,0,sz*52,[['bed',0,.36,0,3.5,.72,2.8,'cover'],['hedge',0,.98,0,2.9,.52,2.22,'cover']]);
+}
+for(const b of buildings){
+  const [x,,z]=b.position,[bw,,bd]=b.size,side=Math.sign(x),ix=bw*.33,iz=bd*.33;
+  const type=b.id==='HOTEL'||b.id==='TRANSIT'?'vending':b.id==='OFFICE'?'terminal':b.id==='ARCADE'?'arcade':b.id==='RESIDENCE'?'cabinet':'stock';
+  prop(b.id+'_ground_'+type,type,x+side*ix,0,z-iz,solid(type,1.75,2.15,1.05,'structure'));
+  prop(b.id+'_ground_seat','bench',x-side*ix,0,z+iz,benchParts);
+  prop(b.id+'_ground_desk','desk',x-side*ix,0,z-iz,solid('table',2.8,.96,1.45));
+  prop(b.id+'_ground_storage','cabinet',x+side*ix,0,z+iz,solid('cabinet',1.8,1.9,1.0,'structure'));
+  if(b.floors.length===3){
+    prop(b.id+'_upper_station','terminal',x+side*ix,upper,z-iz,solid('console',2.8,1.18,1.35));
+    prop(b.id+'_upper_storage','cabinet',x-side*ix,upper,z+iz,solid('cabinet',1.8,2.0,1.0,'structure'));
+    prop(b.id+'_upper_seat','bench',x-side*ix,upper,z-iz,benchParts);
+    prop(b.id+'_roof_ac','vent',x+side*ix,roof,z-iz,solid('unit',3.3,1.25,2.0,'structure'));
+    prop(b.id+'_roof_antenna','antenna',x-side*ix,roof,z+iz,[['foot',0,.2,0,1.3,.4,1.3],['mast',0,1.75,0,.38,3.2,.38],['head',0,3.42,0,1.12,.34,.62]]);
+    prop(b.id+'_roof_vent','vent',x-side*ix,roof,z-iz,solid('unit',2.2,.9,1.45,'structure'));
+    prop(b.id+'_roof_ac2','vent',x+side*ix,roof,z+iz,solid('unit',2.5,1.08,1.7,'structure'));
+  }
+}
 const blocked=(x,z,margin=1.15)=>{
   if(objectives.some(({position:p})=>p[1]<2&&Math.hypot(x-p[0],z-p[2])<1.4+margin))return true;
   if(Math.hypot(x,z)<6)return true;
@@ -159,7 +260,7 @@ export const NIGHT_CITY={
   hazards:{zones:[{id:id+'-surge',name:'Фазовый разряд',cause:'Нестабильная зона',position:[0,0,-50],radius:3,triggerHeight:2.6,initialDelay:6,telegraphDuration:1.5,activeDuration:2.5,cooldown:9,tickInterval:.75,damage:8}]},
   explosives:[{id:id+'-cell-a',position:[-22,0,-12]},{id:id+'-cell-b',position:[22,0,12]},{id:id+'-cell-c',position:[0,0,-82]}],
   spawns:{player:[[0,1.05,85],[-100,1.05,82],[100,1.05,82]],enemyPoints,enemyBands:[]},navigation,
-  city:{buildings,roads:[{id:'boulevard',position:[0,0,0],size:[52,188]},{id:'cross-street',position:[0,0,24],size:[224,12]},{id:'cross-north',position:[0,0,-24],size:[224,12]}],plazas:[{id:'central',position:[0,0,0],size:[36,30]},{id:'market',position:[-59,0,0],size:[30,20]},{id:'transit',position:[59,0,0],size:[30,20]}]},
+  city:{buildings,props:cityProps,roads:[{id:'boulevard',position:[0,0,0],size:[52,188]},{id:'cross-street',position:[0,0,24],size:[224,12]},{id:'cross-north',position:[0,0,-24],size:[224,12]}],plazas:[{id:'central',position:[0,0,0],size:[36,30]},{id:'market',position:[-59,0,0],size:[30,20]},{id:'transit',position:[59,0,0],size:[30,20]}]},
   cityInteractions:{doors,props:[]},
   raid:{caches:raidItems([['hotel','Гостиница',-54,-48],['office','Офис',54,-48],['arcade','Аркада',-54,48],['residence','Апартаменты',54,48],['market','Рынок',-59,0],['transit','Транспорт',59,0]]),artifacts:raidItems([['north','Северный бульвар',0,-84],['south','Южный бульвар',0,58]]),exits:raidItems([['west','Западный проезд',-103,0],['east','Восточный проезд',103,0]])},
   rift:{atmosphere:'neon',area:w*d,roofCount:4,platforms,interiors:buildings,undercrofts:[],breakables,districts:buildings.map(b=>({id:b.id.toLowerCase(),name:b.name,position:b.position})),secrets:[{id:id+'-archive',name:'Скрытый архив',position:secret,radius:4,gateIndex:0}]}

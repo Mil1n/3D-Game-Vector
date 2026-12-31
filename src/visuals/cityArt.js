@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {exteriorLandmarkGuard} from './evolutionScenery.js';
+import {createCityDetail} from './cityDetail.js';
 
 const TAU=Math.PI*2;
 const NO_RAYCAST=()=>{};
@@ -129,7 +130,7 @@ function facadeBuffer(scenery,atlasSigns){
   const config=scenery.config,buildings=config.city?.buildings??[],batch=new QuadBatch();
   const candidates=new Map(),covered=[];
   for(const box of config.geometryBoxes??[]){
-    if(box.role==='boundary'||box.surface||!box.wall||box.rotation||box.rotationY||box.size[1]<1.5)continue;
+    if(box.role==='boundary'||box.role==='city-prop'||box.surface||!box.wall||box.rotation||box.rotationY||box.size[1]<1.5)continue;
     const [sx,h,sz]=box.size,origin=box.position;
     const matching=buildings.find(b=>normalName(box.name).startsWith(normalName(b.id)+'_')||
       (Math.abs(origin[0]-b.position[0])<=b.size[0]/2+.2&&Math.abs(origin[2]-b.position[2])<=b.size[2]/2+.2));
@@ -282,11 +283,11 @@ export function buildCitySkyline(scenery){
 }
 
 export function createCityArt(scenery,atlasSigns){
-  const facades=facadeBuffer(scenery,atlasSigns),streets=streetBuffer(scenery);
+  const facades=facadeBuffer(scenery,atlasSigns),streets=streetBuffer(scenery),detail=createCityDetail(scenery);
   const atmosphere=cityPhaseAt(0);scenery.root.userData.cityAtmosphere=atmosphere;
-  return {facades,streets,atmosphere,
+  return {facades,streets,detail,atmosphere,
     update:(elapsed,reducedMotion,quality)=>{
-      const state=cityPhaseAt(elapsed,reducedMotion||quality==='low');Object.assign(atmosphere,state);
+      const state=cityPhaseAt(elapsed,reducedMotion||quality==='low');Object.assign(atmosphere,state);detail.update(quality,state.daylight);
       facades.material.emissiveIntensity=(quality==='low' ? .46 : .93)*(1-state.daylight*.70);
       const rough=quality==='high'?facades.maps.roughnessMap:null;
       if(facades.material.roughnessMap!==rough){facades.material.roughnessMap=rough;facades.material.needsUpdate=true;}
@@ -296,6 +297,7 @@ export function createCityArt(scenery,atlasSigns){
       streets.pavement.roughness=.80-state.weather*.20;
     },
     dispose:()=>{
+      detail.dispose();
       for(const mesh of [facades.mesh,streets.mesh,streets.marks])mesh.geometry.dispose();
       for(const m of [facades.material,streets.pavement,streets.markMaterial])m.dispose();
       for(const t of Object.values(facades.maps))t.dispose();streets.asphalt.dispose();

@@ -7,20 +7,21 @@ import { applyWeaponSkin } from '../src/visuals/weaponSkins.js';
 const materialState = model => model.userData.materials.map(m => ({ name:m.name,color:m.color.getHex(),emissive:m.emissive?.getHex(),roughness:m.roughness,metalness:m.metalness,cache:m.customProgramCacheKey() }));
 const dispose = model => {const meshes=new Set();model.traverse(o=>{if(o.geometry)meshes.add(o.geometry)});meshes.forEach(g=>g.dispose());model.userData.materials.forEach(m=>m.dispose());};
 
-test('all twelve original finish catalog entries are unique, balanced by rarity, and have valid visual fields',()=>{
-  assert.equal(SKIN_CATALOG.length,12);
-  assert.equal(Object.keys(SKIN_BY_ID).length,12);
+test('all twenty original finish catalog entries are unique, balanced by rarity, and have valid visual fields',()=>{
+  assert.equal(SKIN_CATALOG.length,20);
+  assert.equal(Object.keys(SKIN_BY_ID).length,20);
   const patterns=new Set();
-  for(const rarity of ['common','rare','epic','legendary'])assert.equal(SKIN_CATALOG.filter(s=>s.rarity===rarity).length,3);
+  for(const rarity of ['common','rare','epic','legendary'])assert.equal(SKIN_CATALOG.filter(s=>s.rarity===rarity).length,5);
   for(const skin of SKIN_CATALOG){
     patterns.add(skin.pattern);
     for(const color of ['color','plate','dark','accent','patternColor'])assert.match(skin[color],/^#[0-9a-f]{6}$/i);
+    if(skin.pattern>=20){assert.match(skin.secondaryColor,/^#[0-9a-f]{6}$/i);assert.equal(skin.series,'detail');}
     assert.ok(skin.roughness>=0&&skin.roughness<=1&&skin.metalness>=0&&skin.metalness<=1);
   }
-  assert.equal(patterns.size,12);
+  assert.equal(patterns.size,20);
 });
 
-test('all 60 combinations preserve per-model material references, geometry, animation, operator suit and exact default restore',()=>{
+test('all 100 combinations preserve per-model material references, geometry, animation, operator suit and exact default restore',()=>{
   for(const id of WEAPON_ORDER){
     const model=createWeaponModel(WEAPON_CONFIGS[id]);
     const initial=materialState(model), shapes=[], materials=[...model.userData.materials];
@@ -55,3 +56,14 @@ test('equipped skin only affects requested model, with reliable per-model defaul
   assert.ok(system.setWeaponSkin('carbine'));assert.equal(system.getWeaponSkin('carbine'),'default');
   models.forEach(dispose);
 });
+
+ test('DETAIL patterns extend to dark composite panels without leaking into legacy or contract skins',()=>{
+   const model=createWeaponModel(WEAPON_CONFIGS.carbine);
+   for(const old of ['aurora-zero','contract-atlas']){
+     assert.equal(applyWeaponSkin(model,old),true);const baseline=materialState(model);
+     assert.equal(applyWeaponSkin(model,'opal-nebula'),true);const dark=model.userData.materials.find(m=>m.name==='weapon-dark');
+     assert.equal(dark.customProgramCacheKey(),'vector-armory-surface-v1');
+     assert.equal(applyWeaponSkin(model,old),true);assert.deepEqual(materialState(model),baseline);
+   }
+   dispose(model);
+ });

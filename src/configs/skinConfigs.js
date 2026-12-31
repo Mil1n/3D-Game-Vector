@@ -1,7 +1,8 @@
 // Original cosmetic-only VECTOR finishes. One purchase unlocks the finish for
 // every fictional model. No item affects stats, equipment handling or simulation.
-const finish = (id,name,rarity,price,color,plate,dark,accent,pattern,patternColor,roughness,metalness,description) => Object.freeze({
+const finish = (id,name,rarity,price,color,plate,dark,accent,pattern,patternColor,roughness,metalness,description,secondaryColor) => Object.freeze({
   id,name,rarity,price,color,plate,dark,accent,pattern,patternColor,roughness,metalness,description,
+  ...(secondaryColor ? {secondaryColor,series:'detail'} : {}),
 });
 export const SKIN_CATALOG = Object.freeze([
   finish('carbon-vein','Углепластик','common',60,'#2c3542','#828e9b','#141c2b','#87d5ea',1,'#697986',.57,.31,'Матовый графит и диагональное волокно.'),
@@ -16,6 +17,15 @@ export const SKIN_CATALOG = Object.freeze([
   finish('royal-forge','Королевская кузня','legendary',240,'#69502b','#ffd379','#25252c','#fff0b0',10,'#f8cb73',.28,.75,'Золото, геометрическая гравировка и тёмный композит.'),
   finish('event-horizon','Горизонт событий','legendary',240,'#251935','#8f4cba','#110c24','#f83be0',11,'#cc7ce7',.23,.59,'Орбитальный рисунок, пурпурный космический спектр.'),
   finish('aurora-zero','Нулевая аврора','legendary',240,'#407c77','#b3f6da','#173b4c','#d4fff4',12,'#93f5ce',.23,.55,'Светлая переливчатая керамика с полярным свечением.'),
+  // DETAIL Collection: layered original three-colour patterns, no external artwork.
+  finish('neon-drift','Неоновый дрифт','common',60,'#253564','#637acc','#192134','#96ffe6',20,'#27b7b0',.41,.4,'Ночные диагональные ленты с мятным светом и контрастным индиго.','#ba8fff'),
+  finish('signal-ribbon','Сигнальная лента','common',60,'#d7c8b1','#fff1d2','#292d37','#ff9a51',21,'#d86f37',.56,.29,'Светлая керамика, оранжевые шевроны и графитовый контур.','#374a5d'),
+  finish('glacier-prism','Ледниковая призма','rare',100,'#628eb7','#cde9f5','#243a5d','#9df6ff',22,'#1f678e',.27,.46,'Голубые кристаллические грани с тонкими белыми прожилками.','#e0f9ff'),
+  finish('jade-scale','Нефритовый узор','rare',100,'#185c46','#76c5a0','#172f31','#b9ffd2',23,'#47b777',.31,.44,'Переливчатая нефритовая чешуя и золотистая окантовка.','#ffe0a2'),
+  finish('emberglass','Огненное стекло','epic',160,'#592a38','#a95548','#241b29','#ffb467',24,'#c83530',.28,.51,'Багровые осколки, золотые трещины и тёмное стекло.','#ffcf7e'),
+  finish('koi-circuit','Коралловое течение','epic',160,'#e1cfb9','#fff1df','#402e3f','#ff6f65',25,'#d95055',.34,.46,'Коралловые волны на слоновой кости с тонким лавандовым контуром.','#8d79b3'),
+  finish('solar-eclipse','Солнечное затмение','legendary',240,'#24263e','#bca66c','#121528','#ffe7a4',26,'#dbaa4c',.23,.71,'Глубокий индиго, сияющие солнечные кольца и платиновые искры.','#fff0bc'),
+  finish('opal-nebula','Опаловая туманность','legendary',240,'#5966b1','#d6c6ed','#252b49','#a7fff5',27,'#58d8d0',.22,.62,'Мягкие бирюзовые и розовые переливы опала, космическая керамика.','#f2a4d5'),
 ]);
 export const SKIN_BY_ID = Object.freeze(Object.fromEntries(SKIN_CATALOG.map(skin=>[skin.id,skin])));
 export const DEFAULT_WEAPON_SKIN = 'default';

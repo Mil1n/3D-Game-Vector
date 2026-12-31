@@ -8,6 +8,8 @@ const snapshots = new WeakMap();
 const shaderPattern = /* glsl */`
   uniform float vectorSkinPattern;
   uniform vec3 vectorSkinInk;
+  uniform vec3 vectorSkinSecondary;
+  uniform float vectorSkinStrength;
   varying vec3 vVectorSkinPosition;
   float vskinLine(float x,float width){return 1.0-smoothstep(width,width+0.035,abs(fract(x)-0.5));}
   float vskinRandom(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -32,7 +34,28 @@ const shaderPattern = /* glsl */`
     if(style<16.5){float q=abs(fract(a*4.0)-.5)+abs(fract(b*4.0)-.5);return (1.0-smoothstep(.1,.18,abs(q-.45)))*.72;}
     if(style<17.5){float crown=abs(fract(uv.x*5.0)-.5);return max(vskinLine(uv.y*4.0+crown*1.1,.055),vskinLine(uv.y*4.0,.025)*.45)*.86;}
     if(style<18.5){vec2 q=vec2(uv.x*7.0+floor(uv.y*5.0)*.23,uv.y*5.0);return max(vskinLine(q.x,.045)*step(.25,fract(q.y)),vskinLine(q.y,.06))*.76;}
-    float topology=sin(uv.x*11.0+cos(uv.y*9.0))+sin(uv.y*15.0+cos(uv.x*6.0));return vskinLine(topology*1.4,.04)*.84;
+    if(style<19.5){float topology=sin(uv.x*11.0+cos(uv.y*9.0))+sin(uv.y*15.0+cos(uv.x*6.0));return vskinLine(topology*1.4,.04)*.84;}
+    if(style<20.5){float drift=fract(a*2.7+sin(b*5.0)*.09);return smoothstep(.16,.21,drift)*(1.0-smoothstep(.57,.63,drift))*.93;}
+    if(style<21.5){float ribbon=fract(uv.x*3.1+abs(fract(uv.y*2.2)-.5)*1.5);return smoothstep(.14,.20,ribbon)*(1.0-smoothstep(.51,.56,ribbon))*.95;}
+    if(style<22.5){vec2 q=vec2(a*4.3,b*4.3);float facet=fract(q.x)+fract(q.y);return (step(.85,facet)*.70+step(1.43,facet)*.25)*(.55+.45*vskinRandom(floor(q)));}
+    if(style<23.5){vec2 q=uv*vec2(4.0,5.0);q.x+=.5*mod(floor(q.y),2.0);float arc=fract(q.y)-.23*cos(fract(q.x)*6.2831853);return smoothstep(.12,.72,arc)*.81;}
+    if(style<24.5){float lava=sin(uv.x*10.0+sin(uv.y*7.0)*2.1)*sin(uv.y*12.0+cos(uv.x*9.0)*1.3);return smoothstep(-.24,.63,lava)*.91;}
+    if(style<25.5){float current=fract(uv.x*2.4+sin(uv.y*8.0+uv.x*5.0)*.22);return smoothstep(.12,.18,current)*(1.0-smoothstep(.53,.68,current))*.93;}
+    if(style<26.5){vec2 d=uv*vec2(.90,1.25)-vec2(.10,-.18);float r=length(d);return max(vskinLine(r*4.5,.12),vskinLine(r*9.0,.045)*.68)*.94;}
+    float aurora=.5+.5*sin(uv.x*14.0+sin(uv.y*8.0)*2.3);return smoothstep(.23,.89,aurora)*.87;
+  }
+  float vskinSecond(vec3 p,float style){
+    if(style<19.5)return 0.0;
+    vec2 uv=vec2(p.z+p.x*0.47,p.y+p.x*0.61);
+    float a=uv.x+uv.y,b=uv.x-uv.y;
+    if(style<20.5){float drift=fract(a*2.7+sin(b*5.0)*.09);return max(vskinLine(drift+0.12,.025),vskinLine(drift+0.37,.018))*.88;}
+    if(style<21.5){float ribbon=fract(uv.x*3.1+abs(fract(uv.y*2.2)-.5)*1.5);return vskinLine(ribbon+.28,.048)*.85;}
+    if(style<22.5){vec2 q=vec2(a*4.3,b*4.3);return max(vskinLine(q.x+.5,.017),max(vskinLine(q.y+.5,.017),vskinLine(q.x+q.y+.5,.018)))*.95;}
+    if(style<23.5){vec2 q=uv*vec2(4.0,5.0);q.x+=.5*mod(floor(q.y),2.0);float arc=fract(q.y)-.23*cos(fract(q.x)*6.2831853);return vskinLine(arc+.5,.028)*.83;}
+    if(style<24.5){float lava=sin(uv.x*10.0+sin(uv.y*7.0)*2.1)*sin(uv.y*12.0+cos(uv.x*9.0)*1.3);return (1.0-smoothstep(.025,.105,abs(lava-.30)))*.96;}
+    if(style<25.5){float current=fract(uv.x*2.4+sin(uv.y*8.0+uv.x*5.0)*.22);return max(vskinLine(current-.16,.026),vskinLine(current+.15,.018))*.91;}
+    if(style<26.5){vec2 d=uv*vec2(.90,1.25)-vec2(.10,-.18);float r=length(d);float rays=vskinLine(atan(d.y,d.x)*1.91,.013);return max(vskinLine(r*4.5+.11,.026),rays*step(.18,r)*.58)*.96;}
+    float ribbon=.5+.5*sin(uv.y*11.0+cos(uv.x*8.0)*2.5);return smoothstep(.45,.92,ribbon)*.80;
   }
 `;
 
@@ -48,21 +71,23 @@ function snapshot(material) {
   }
   return original;
 }
-function configurePattern(material, config, original) {
+function configurePattern(material, config, original, strength=1) {
   if (!original.uniforms) {
-    const uniforms = { vectorSkinPattern:{value:config.pattern}, vectorSkinInk:{value:new THREE.Color(config.patternColor)} };
+    const uniforms = { vectorSkinPattern:{value:config.pattern}, vectorSkinInk:{value:new THREE.Color(config.patternColor)}, vectorSkinSecondary:{value:new THREE.Color(config.secondaryColor??config.patternColor)}, vectorSkinStrength:{value:strength} };
     original.uniforms = uniforms;
     material.onBeforeCompile = function(shader,renderer) {
       original.compile.call(this,shader,renderer);
       Object.assign(shader.uniforms,uniforms);
       shader.vertexShader = shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vVectorSkinPosition;').replace('#include <begin_vertex>','#include <begin_vertex>\nvVectorSkinPosition = transformed;');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>',`#include <common>\n${shaderPattern}`).replace('#include <color_fragment>','#include <color_fragment>\nfloat vectorSkinBlend=vskinMask(vVectorSkinPosition,vectorSkinPattern);\ndiffuseColor.rgb=mix(diffuseColor.rgb,vectorSkinInk,vectorSkinBlend);');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>',`#include <common>\n${shaderPattern}`).replace('#include <color_fragment>','#include <color_fragment>\nfloat vectorSkinBlend=vskinMask(vVectorSkinPosition,vectorSkinPattern);\ndiffuseColor.rgb=mix(diffuseColor.rgb,vectorSkinInk,vectorSkinBlend*vectorSkinStrength);\ndiffuseColor.rgb=mix(diffuseColor.rgb,vectorSkinSecondary,vskinSecond(vVectorSkinPosition,vectorSkinPattern)*vectorSkinStrength);');
     };
     material.customProgramCacheKey = () => 'vector-armory-surface-v1';
     material.needsUpdate = true;
   } else {
     original.uniforms.vectorSkinPattern.value=config.pattern;
     original.uniforms.vectorSkinInk.value.set(config.patternColor);
+    original.uniforms.vectorSkinSecondary.value.set(config.secondaryColor??config.patternColor);
+    original.uniforms.vectorSkinStrength.value=strength;
   }
 }
 function restore(material, original) {
@@ -95,7 +120,10 @@ export function applyWeaponSkin(model,skinId=DEFAULT_WEAPON_SKIN) {
         material.metalness=config.metalness;
         configurePattern(material,config,original);
         break;
-      case 'weapon-dark': material.color.set(config.dark);break;
+      case 'weapon-dark':
+        if(config.series==='detail')configurePattern(material,config,original,.34);
+        else if(original.uniforms)restore(material,original);
+        material.color.set(config.dark);break;
       case 'weapon-accent': material.color.set(config.accent);material.emissive.set(config.accent);break;
       case 'weapon-glow': material.color.set(config.accent);break;
     }

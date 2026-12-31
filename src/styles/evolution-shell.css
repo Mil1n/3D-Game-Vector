@@ -28,3 +28,12 @@
 .ui-root[data-gameplay-mode="raid"] [data-hud-panel="anomaly"]{display:none}
 .ui-root[data-gameplay-mode="raid"] .hud-mode{top:var(--hud-pad,24px)}
 @media(max-width:600px){.ui-root[data-gameplay-mode="raid"] .hud-mode{top:72px}}
+/* WORLD DETAIL - economy visible even before opening the armory. */
+.world-collection .case-link{background:#d6ab66;color:#151c21;border-color:#ffe8b7;font-weight:800}
+.world-collection .case-link:hover{background:#ffe0a2;color:#151c21}
+.world-collection>small{font-size:11px;color:#b9c9d4}
+.coin-pending small{display:block;color:#aab8bb;font-size:8px;line-height:1.15;letter-spacing:0;text-transform:none;text-align:center}
+.killfeed-item .kill-coin{color:#ffd27f;font-weight:800;white-space:nowrap;margin-left:4px}
+.ammo-card.is-empty{border-color:#ff956e}
+.ammo-card.is-empty footer span{color:#ffc49c;font-weight:700}
+.ammo-card.is-reloading footer span{font-weight:750}

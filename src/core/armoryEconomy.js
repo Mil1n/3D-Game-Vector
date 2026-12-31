@@ -55,7 +55,11 @@ function activeRun(value) {
 
 export function normalizeArmory(value = {}) {
   const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  const earned = count(input.earned);
+  // Very old balance-only local backups may contain a coin balance
+  // without the cumulative ledger. Preserve it once, never overriding
+  // existing earned/spent values or awarding historical kill statistics.
+  const balanceOnly=!Object.hasOwn(input,'earned')&&!Object.hasOwn(input,'spent');
+  const earned = balanceOnly ? count(input.coins) : count(input.earned);
   const spent = Math.min(earned, count(input.spent));
   const contracts=normalizeContracts(input.contracts);
   const purchased = Array.isArray(input.owned) ? input.owned.filter(id => VALID_SKINS.has(id)&&!VALID_SKINS.get(id).exclusive) : [];
@@ -77,6 +81,11 @@ export function getArmoryState(profile = {}) {
     items:ALL_SKIN_CATALOG.map(skin => ({...skin, owned:state.owned.includes(skin.id), caseChance:skin.exclusive||state.owned.includes(skin.id)?0:chance})),
     contracts:getContractState(profile),
     casePrice:CASE_PRICE,
+    caseRemaining:unowned.length,
+    caseAffordable:unowned.length>0&&state.coins>=CASE_PRICE,
+    coinsToCase:unowned.length>0?Math.max(0,CASE_PRICE-state.coins):null,
+    shopCount:SKIN_CATALOG.length,
+    shopOwned:SKIN_CATALOG.length-unowned.length,
     caseOdds:unowned.map(({id,name,rarity})=>({id,name,rarity,chance})),
     collectionComplete:unowned.length===0,
   };
@@ -119,7 +128,11 @@ export function settleArmoryRun(profile,result,modeInfo={}, {accepted=true,now=n
   if (!ticket || !validTicket(id) || ticket.id !== id) return {profile,coinsAwarded:0,contractsAwarded:[]};
   state.activeRun=null; // consume even if the run was debugged, aborted or invalid
   const identity=runIdentity({...result,...modeInfo});
-  const matching=identity && Object.entries(identity).every(([key,v])=>ticket[key]===v);
+  // A result and its caller's mode metadata must agree. Neither may
+  // silently overwrite conflicting identity/seed data from the other.
+  const reportedIdentity=runIdentity({...modeInfo,...result});
+  const matchesTicket=value=>value&&Object.entries(value).every(([key,v])=>ticket[key]===v);
+  const matching=matchesTicket(identity)&&matchesTicket(reportedIdentity);
   const eligible=accepted && matching && result.economyEligible===true
     && result.recordEligible!==false && modeInfo.recordEligible!==false
     && typeof result.victory==='boolean' && Number.isFinite(result.duration) && result.duration>0;

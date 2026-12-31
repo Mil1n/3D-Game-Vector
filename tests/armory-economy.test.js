@@ -145,3 +145,79 @@ test('confirmed unique actor deaths cap credits even when the score counter rece
  const next=beginArmoryRun(end.profile,mode);
  assert.equal(applyRunProgression(next.profile,result(mode,next.id,2,{economyKills:6})).coinsAwarded,2);
 });
+
+test('all supported completed combat modes award one coin per verified robot on defeat, including raid and daily', async()=>{
+ const save=makeSave();
+ await save.load();
+ let expected=0;
+ const scenarios=['run','survival','daily','story','boss-rush','endless','expedition','raid'];
+ for(const [index,mode] of scenarios.entries()){
+   const info=createModeInfo({mode,mapId:'night-district',dailyDate:'2026-12-30',expeditionSeed:42,raidSeed:72});
+   const ticket=await save.beginEconomyRun(info);
+   assert.equal(typeof ticket,'string',mode);
+   const fields=mode==='raid'?{
+     raidSeed:info.seed,raidCacheIds:[],raidArtifactIds:[],raidCarried:0,raidBanked:0,raidCachesCollected:0,raidExtracted:false,raidExitId:null,
+   }:{};
+   const actual=3+index;
+   const stats=result(info,ticket,actual+1,{economyKills:actual,runId:'all-modes-'+mode,...fields});
+   const outcome=await save.recordModeResult(info,stats);
+   assert.equal(outcome.coinsAwarded,actual,mode);
+   expected+=actual;
+   assert.equal(save.getArmoryState().coins,expected,mode);
+   assert.equal((await save.recordModeResult(info,stats)).coinsAwarded,0,mode+' replay');
+   if(mode==='raid')assert.equal(outcome.raidBankedAwarded,0);
+ }
+ assert.equal(save.getArmoryState().earned,expected);
+ assert.equal(save.getArmoryState().contracts.stats.kills,expected);
+ for(const mode of ['practice','tutorial','trial']){
+   const info=createModeInfo({mode});
+   assert.equal(await save.beginEconomyRun(info),null,mode);
+   const outcome=await save.recordModeResult(info,result(info,'a'.repeat(32),99,{economyKills:99}));
+   assert.equal(outcome.coinsAwarded,0);
+   assert.equal(save.getArmoryState().coins,expected);
+ }
+});
+
+test('conflicting mode or seed in result cannot be replaced by caller metadata to grant a wallet award',()=>{
+ const info=createModeInfo({mode:'expedition',mapId:'night-district',expeditionSeed:42});
+ for(const patch of [{mode:'tutorial'},{mapId:'null-grid'},{difficulty:'hard'},{expeditionSeed:43},{seed:43}]){
+   const begin=beginArmoryRun(createDefaultProfile(),info);
+   const out=applyRunProgression(begin.profile,result(info,begin.id,50,{economyKills:50,...patch}),{modeInfo:info});
+   assert.equal(out.coinsAwarded,0);
+   assert.equal(out.profile.progression.armory.activeRun,null);
+ }
+});
+
+test('old balance-only armory backup migrates once while earned/spent ledger remains authoritative',()=>{
+ const legacy=createDefaultProfile();
+ legacy.progression.armory={coins:75,owned:['carbon-vein'],equipped:{rail:'carbon-vein'}};
+ const migrated=validateProfile(legacy);
+ assert.equal(getArmoryState(migrated).coins,75);
+ assert.equal(getArmoryState(migrated).earned,75);
+ assert.equal(getArmoryState(migrated).equipped.rail,'carbon-vein');
+ const opened=applyArmoryAction(migrated,{type:'case'},{drawIndex:()=>0});
+ assert.equal(opened.state.coins,25);
+ const roundTrip=validateProfile(opened.profile);
+ assert.equal(getArmoryState(roundTrip).coins,25);
+ assert.equal(getArmoryState(roundTrip).coinsToCase,25);
+ assert.equal(getArmoryState(roundTrip).caseAffordable,false);
+ assert.equal(getArmoryState(roundTrip).shopOwned,2);
+ assert.equal(getArmoryState(roundTrip).caseRemaining,SKIN_CATALOG.length-2);
+ const malformed=normalizeArmory({coins:9999,earned:10,spent:3});
+ assert.equal(malformed.coins,7);
+});
+
+test('expanded catalog preserves original finishes and has exact case odds for all 20 purchasable skins, excluding seven contract exclusives',()=>{
+ const original=['carbon-vein','desert-echo','oxide','frostline','toxic-grid','sunset-drive','phantom-circuit','blood-moon','spectrum-shard','royal-forge','event-horizon','aurora-zero'];
+ const fresh=getArmoryState(createDefaultProfile());
+ assert.equal(fresh.shopCount,20);assert.equal(fresh.caseRemaining,20);assert.equal(fresh.items.length,27);
+ assert.ok(original.every(id=>fresh.items.some(item=>item.id===id)));
+ assert.ok(SKIN_CATALOG.every(item=>Number.isSafeInteger(item.price)&&item.price>=CASE_PRICE&&!item.exclusive));
+ assert.ok(fresh.caseOdds.every(item=>item.chance===1/20&&!item.id.startsWith('contract-')));
+ assert.equal(fresh.caseAffordable,false);assert.equal(fresh.coinsToCase,50);
+ const legacy=createDefaultProfile();
+ legacy.progression.armory={earned:1000,spent:600,owned:original,equipped:{rail:'aurora-zero'}};
+ const migrated=getArmoryState(validateProfile(legacy));
+ assert.equal(migrated.coins,400);assert.equal(migrated.shopOwned,12);assert.equal(migrated.caseRemaining,8);
+ assert.equal(migrated.equipped.rail,'aurora-zero');assert.ok(migrated.caseOdds.every(item=>item.chance===1/8&&!original.includes(item.id)));
+});

@@ -3,6 +3,7 @@ import { OBB } from 'three/addons/math/OBB.js';
 import { makeEnvironmentProbe, makeSurfaceDetail } from '../visuals/environmentArt.js';
 import { buildEvolutionLandmarks, createEvolutionTransport, evolutionFacadeFinish } from '../visuals/evolutionScenery.js';
 import { createCityArt, buildCitySkyline } from '../visuals/cityArt.js';
+import { buildWorldDetail, makeWorldDetailFinish } from '../visuals/worldDetail.js';
 
 // The scenery layer is deliberately cosmetic: no physics objects, no nav data,
 // no gameplay markers. Near-surface details sit a few millimetres above the
@@ -339,6 +340,10 @@ export class ArenaScenery {
       this.landmarkProfile=buildEvolutionLandmarks(this);
     } else this._skyline();
     if (!this.config.workshop) this._spireDetails();
+    if(theme.variant!==7&&!config.workshop){
+      buildWorldDetail(this);
+      this.worldDetailFinish=makeWorldDetailFinish(THREE,config,arenaMaterials);
+    }
     this._assemble();
     if(this.landmarkProfile)this.ambientTransit=createEvolutionTransport(this,this.landmarkProfile);
     this._atmosphere();
@@ -1054,6 +1059,7 @@ export class ArenaScenery {
       for(const child of layer.children) if(child.isInstancedMesh) child.dispose();
       layer.clear();
     }
+    this.worldDetailFinish?.dispose();
     for(const material of this.boundMaterials) {
       if(material.map!==this.surfaceTexture&&material.map!==this.foundationFinish?.map)continue;
       material.map=null;
