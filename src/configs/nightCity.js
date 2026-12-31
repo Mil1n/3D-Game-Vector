@@ -181,6 +181,54 @@ for(const b of buildings){
     prop(b.id+'_roof_ac2','vent',x+side*ix,roof,z+iz,solid('unit',2.5,1.08,1.7,'structure'));
   }
 }
+// The previous layout was deliberately spacious. These substantial street
+// islands establish human-scale neighborhoods inside the playable space:
+// each piece remains a collision-backed component, with open lanes between
+// groups. The same guard protects lifts, raid points and all authored routes.
+const densityStart=cityProps.length;
+const streetModels={
+  shuttle:[['skirt',0,.23,0,2.95,.46,5.6,'structure'],['body',0,.97,0,3.15,1.04,5.3,'cover'],['hood',0,1.58,-1.58,2.72,.38,1.66,'structure'],['cabin',0,1.83,.48,2.52,1.12,2.70,'structure'],['roof',0,2.48,.48,2.7,.18,2.82,'cover'],['pod_l',-1.42,.40,0,.49,.52,3.85,'structure'],['pod_r',1.42,.40,0,.49,.52,3.85,'structure']],
+  shelter:[['post_a',-2.0,1.43,-1.0,.32,2.86,.34],['post_b',2.0,1.43,-1.0,.32,2.86,.34],['post_c',-2.0,1.43,1.0,.32,2.86,.34],['post_d',2.0,1.43,1.0,.32,2.86,.34],['canopy',0,3.05,0,4.7,.36,2.6,'cover'],['seat',0,.43,.70,3.4,.86,.8,'cover'],['back',0,1.05,1.04,3.35,.62,.22,'structure'],['sign',0,2.52,-1.05,3.3,.52,.24,'structure']],
+  tree:[['base',0,.35,0,3.20,.70,3.20,'cover'],['trunk',0,1.92,0,.53,2.44,.53,'structure'],['foliage',0,3.9,0,3.10,1.62,3.10,'cover'],['foliage_top',0,4.91,0,2.08,.88,2.08,'cover']],
+  stall:[['counter',0,.62,.72,3.4,1.24,1.20,'cover'],['storage',0,.88,-1.00,3.4,1.76,.85,'structure'],['post_left',-1.60,1.48,-.10,.28,2.96,.28],['post_right',1.60,1.48,-.10,.28,2.96,.28],['awning',0,3.12,-.1,3.85,.32,3.0,'cover'],['sign',0,2.68,.7,2.7,.65,.25,'structure']],
+  freight:[['base',0,.22,0,4.30,.44,2.8,'structure'],['case_l',-1.0,1.0,0,1.9,1.12,2.36,'cover'],['case_r',.98,1.25,0,1.86,1.62,2.36,'structure'],['lid',.98,2.18,0,1.92,.24,2.42,'cover'],['crate_top',-1.0,1.85,.08,1.45,.58,1.64,'structure']],
+  wayfinder:[['post_l',-.97,.95,0,.25,1.9,.25],['post_r',.97,.95,0,.25,1.9,.25],['sign',0,2.16,0,2.75,1.20,.22,'cover']],
+  monument:[['base',0,.30,0,3.4,.6,3.4,'cover'],['column',0,1.18,0,1.26,1.75,1.26,'structure'],['light',0,2.28,0,2.10,.45,2.10,'cover'],['cap',0,2.65,0,1.62,.29,1.62,'structure']],
+};
+const densityPlaced=[];
+function addDistrict(kind,x,z,key){
+  const parts=streetModels[kind];
+  // Never occupy the main straight boulevard (at least 10m total clearance).
+  const tries=[[0,0],[0,4],[0,-4],[4,0],[-4,0],[4,4],[-4,-4],[6,-4],[-6,4]];
+  for(const [dx,dz] of tries){
+    const px=x+dx,pz=z+dz;
+    if(Math.abs(px)<7.8||densityPlaced.some(p=>Math.hypot(p[0]-px,p[1]-pz)<6.8))continue;
+    if(prop('density_'+key,kind,px,0,pz,parts)){densityPlaced.push([px,pz]);return true;}
+  }
+  return false;
+}
+for(const sx of [-1,1])for(const sz of [-1,1]){
+  const key=(sx<0?'W':'E')+(sz<0?'N':'S');
+  [
+    ['tree',9.8,19.5],['shelter',20.5,23.5],['shuttle',12.1,39.6],
+    ['tree',26.2,38.2],['stall',22.4,6.6],['freight',13.5,70.0],
+    ['wayfinder',26.5,57.5],['monument',12.0,10.5],
+    ['shuttle',88.5,47.5],['freight',75.4,24.5],['tree',91,80],['stall',80,72],
+  ].forEach(([kind,x,z],i)=>addDistrict(kind,sx*x,sz*z,key+'_'+i));
+}
+// Four compact street facilities between the public halls and the boulevard.
+for(const side of [-1,1]){
+  addDistrict('shelter',side*40,16,'hall_shelter_'+side);
+  addDistrict('freight',side*43,-18,'hall_freight_'+side);
+  addDistrict('wayfinder',side*18,2,'plaza_sign_'+side);
+}
+// Roof equipment turns otherwise flat roof margins into service areas,
+// without narrowing the actual two skybridge/takeoff routes.
+for(const b of buildings.filter(b=>b.floors.length===3)){
+ const [x,,z]=b.position,side=Math.sign(x),outer=Math.sign(z);
+ prop('density_'+b.id+'_roof_module','freight',x+side*7.5,roof,z-outer*7.5,streetModels.freight);
+}
+const densityProps=cityProps.slice(densityStart);
 const blocked=(x,z,margin=1.15)=>{
   if(objectives.some(({position:p})=>p[1]<2&&Math.hypot(x-p[0],z-p[2])<1.4+margin))return true;
   if(Math.hypot(x,z)<6)return true;
@@ -260,7 +308,7 @@ export const NIGHT_CITY={
   hazards:{zones:[{id:id+'-surge',name:'Фазовый разряд',cause:'Нестабильная зона',position:[0,0,-50],radius:3,triggerHeight:2.6,initialDelay:6,telegraphDuration:1.5,activeDuration:2.5,cooldown:9,tickInterval:.75,damage:8}]},
   explosives:[{id:id+'-cell-a',position:[-22,0,-12]},{id:id+'-cell-b',position:[22,0,12]},{id:id+'-cell-c',position:[0,0,-82]}],
   spawns:{player:[[0,1.05,85],[-100,1.05,82],[100,1.05,82]],enemyPoints,enemyBands:[]},navigation,
-  city:{buildings,props:cityProps,roads:[{id:'boulevard',position:[0,0,0],size:[52,188]},{id:'cross-street',position:[0,0,24],size:[224,12]},{id:'cross-north',position:[0,0,-24],size:[224,12]}],plazas:[{id:'central',position:[0,0,0],size:[36,30]},{id:'market',position:[-59,0,0],size:[30,20]},{id:'transit',position:[59,0,0],size:[30,20]}]},
+  city:{buildings,props:cityProps,density:{groups:new Set(densityProps.map(p=>p.id)).size,components:densityProps.length},roads:[{id:'boulevard',position:[0,0,0],size:[52,188]},{id:'cross-street',position:[0,0,24],size:[224,12]},{id:'cross-north',position:[0,0,-24],size:[224,12]}],plazas:[{id:'central',position:[0,0,0],size:[36,30]},{id:'market',position:[-59,0,0],size:[30,20]},{id:'transit',position:[59,0,0],size:[30,20]}]},
   cityInteractions:{doors,props:[]},
   raid:{caches:raidItems([['hotel','Гостиница',-54,-48],['office','Офис',54,-48],['arcade','Аркада',-54,48],['residence','Апартаменты',54,48],['market','Рынок',-59,0],['transit','Транспорт',59,0]]),artifacts:raidItems([['north','Северный бульвар',0,-84],['south','Южный бульвар',0,58]]),exits:raidItems([['west','Западный проезд',-103,0],['east','Восточный проезд',103,0]])},
   rift:{atmosphere:'neon',area:w*d,roofCount:4,platforms,interiors:buildings,undercrofts:[],breakables,districts:buildings.map(b=>({id:b.id.toLowerCase(),name:b.name,position:b.position})),secrets:[{id:id+'-archive',name:'Скрытый архив',position:secret,radius:4,gateIndex:0}]}

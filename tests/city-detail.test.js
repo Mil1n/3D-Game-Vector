@@ -38,3 +38,18 @@ test('city detail consists of exact physical fixtures, batched by material witho
   let disposed=0;detail.maps.map.addEventListener('dispose',()=>disposed++);
   arena.dispose();assert.equal(disposed,1);assert.equal(world.bodies.length,0);
 });
+
+test('city density supplies seven different physical district fixtures in 52 complete groups',()=>{
+  const {city}=resolveMapConfig('night-city');
+  const density=city.props.filter(p=>p.id.startsWith('density_'));
+  const groups=new Map();
+  for(const p of density){
+    assert.ok(p.size.every(v=>Number.isFinite(v)&&v>0));
+    if(!groups.has(p.id))groups.set(p.id,p.kind);
+    assert.equal(groups.get(p.id),p.kind);
+  }
+  assert.deepEqual(city.density,{groups:52,components:278});
+  assert.equal(density.length,city.density.components);
+  assert.equal(groups.size,city.density.groups);
+  assert.equal(new Set(groups.values()).size,7);
+});

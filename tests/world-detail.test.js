@@ -31,7 +31,7 @@ test('seven old maps have bounded, visible detail in pre-existing batches with d
   assert.ok(textures.size>=6,'distinct geographic equipment finishes');
 });
 
-test('all 56 added physical prop clusters preserve both-phase nav, spawn, hazard, and original collider clearance',()=>{
+test('all 126 physical prop clusters preserve both-phase nav, spawn, hazard, and original collider clearance',()=>{
   let clusters=0;
   const pointSegment=(x,z,a,b)=>{
     const dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1)));
@@ -42,7 +42,7 @@ test('all 56 added physical prop clusters preserve both-phase nav, spawn, hazard
     const props=map.worldProps;
     const groups=new Map();
     for(const p of props){if(!groups.has(p.group))groups.set(p.group,[]);groups.get(p.group).push(p);}
-    assert.equal(groups.size,8);clusters+=groups.size;
+    assert.equal(groups.size,18);clusters+=groups.size;
     const physical=arena.staticBodies.filter(b=>b.userData.role==='world-prop');
     assert.equal(physical.length,props.length);
     assert.equal(arena.root.children.filter(c=>c.name.startsWith('WORLD_PROPS_')).length,3);
@@ -50,7 +50,9 @@ test('all 56 added physical prop clusters preserve both-phase nav, spawn, hazard
     const targets=[...arena.spawnPoints,...arena.enemySpawnPoints,...arena.objectivePoints.map(p=>p.position)];
     for(let phase=0;phase<2;phase++){
       for(const [key,parts] of groups){
-        const [x,,z]=parts[0].position;
+        const minX=Math.min(...parts.map(p=>p.position[0])),maxX=Math.max(...parts.map(p=>p.position[0]));
+        const minZ=Math.min(...parts.map(p=>p.position[2])),maxZ=Math.max(...parts.map(p=>p.position[2]));
+        const x=(minX+maxX)/2,z=(minZ+maxZ)/2;
         assert.ok(targets.every(p=>p.y>floor+4||Math.hypot(p.x-x,p.z-z)>4.4),key+' target clearance');
         for(const {a,b} of arena.navigationEdges){
           const p=nodes.get(a),q=nodes.get(b);
@@ -75,5 +77,5 @@ test('all 56 added physical prop clusters preserve both-phase nav, spawn, hazard
     }
     arena.dispose();assert.equal(world.bodies.length,0);
   }
-  assert.equal(clusters,56);
+  assert.equal(clusters,126);
 });

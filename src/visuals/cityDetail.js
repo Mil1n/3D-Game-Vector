@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-const TILE=80,COLS=5,ROWS=4,W=TILE*COLS,H=TILE*ROWS;
-const T={metal:0,lamp:1,signal:2,slats:3,planter:4,green:5,kiosk:6,terminal:7,cabinet:8,vent:9,antenna:10,manhole:11,tactile:12,arrow:13,drain:14,poster:15,rug:16,desk:17,vending:18,arcade:19};
+const TILE=80,COLS=5,ROWS=6,W=TILE*COLS,H=TILE*ROWS;
+const T={metal:0,lamp:1,signal:2,slats:3,planter:4,green:5,kiosk:6,terminal:7,cabinet:8,vent:9,antenna:10,manhole:11,tactile:12,arrow:13,drain:14,poster:15,rug:16,desk:17,vending:18,arcade:19,shuttle:20,glass:21,pod:22,shelter:23,transit:24,bark:25,foliage:26,stall:27,freight:28,wayfinder:29};
 const FONT={
   A:['01110','10001','10001','11111','10001','10001','10001'],C:['01111','10000','10000','10000','10000','10000','01111'],D:['11110','10001','10001','10001','10001','10001','11110'],
   E:['11111','10000','10000','11110','10000','10000','11111'],F:['11111','10000','10000','11110','10000','10000','10000'],G:['01111','10000','10000','10011','10001','10001','01111'],
@@ -10,6 +10,7 @@ const FONT={
   O:['01110','10001','10001','10001','10001','10001','01110'],P:['11110','10001','10001','11110','10000','10000','10000'],R:['11110','10001','10001','11110','10100','10010','10001'],
   S:['01111','10000','10000','01110','00001','00001','11110'],T:['11111','00100','00100','00100','00100','00100','00100'],U:['10001','10001','10001','10001','10001','10001','01110'],
   V:['10001','10001','10001','10001','10001','01010','00100'],Y:['10001','10001','01010','00100','00100','00100','00100'],X:['10001','10001','01010','00100','01010','10001','10001'],
+  B:['11110','10001','10001','11110','10001','10001','11110'],J:['00111','00010','00010','00010','10010','10010','01100'],Q:['01110','10001','10001','10001','10101','10010','01101'],Z:['11111','00001','00010','00100','01000','10000','11111'],
   '0':['01110','10001','10011','10101','11001','10001','01110'],'7':['11111','00001','00010','00100','01000','01000','01000'],
   ' ':['00000','00000','00000','00000','00000','00000','00000'],
 };
@@ -104,6 +105,63 @@ function buildAtlas(){
           c=u>2&&u<8&&v>1&&v<8?[C.amber,C.mint,C.blue,C.purple][(row+col)%4]:[24,47,63];}
         if(x>62&&y>24&&y<44){c=C.mint;e=[45,120,105];}
         if(y>8&&y<17&&x>8&&x<68)c=C.edge;break;
+      case T.shuttle:
+        c=border?[27,49,61]:[106,143,153];
+        if(y<16)c=[38,54,67];
+        if(y>54&&y<63){c=[49,225,209];e=[19,98,90];}
+        if(x>13&&x<66&&y>20&&y<46){c=[81,114,124];if(y<24||y>42)c=[141,180,185];}
+        if(x%23<2&&y>4&&y<53)c=[57,83,94];
+        if(x>4&&x<12&&y>31&&y<42){c=C.amber;e=[145,68,22];}
+        break;
+      case T.glass:
+        c=border?[29,49,61]:(y<8?[64,103,116]:[18,52,81]);
+        if(x%26<3||y<6||y>72)c=[79,115,133];
+        if(Math.abs(x+y-94)<4||Math.abs(x+y-106)<1)c=[86,154,181];
+        if(y>65&&x>4&&x<74){c=[100,231,237];e=[22,90,104];}
+        break;
+      case T.pod:
+        c=border?C.metal:y%12<3?[31,55,66]:[57,83,94];
+        if(y>28&&y<45&&x>6&&x<73){c=[76,230,212];e=[31,122,107];}
+        break;
+      case T.shelter:
+        c=border?[48,81,91]:[68,118,132];
+        if(y<15||x%19<2)c=[47,79,91];
+        if(y>50&&y<62){c=[138,243,235];e=[37,118,102];}
+        break;
+      case T.transit:
+        c=border?C.edge:[17,48,68];
+        if(y>60&&y<72){c=[56,187,190];e=[19,71,81];}
+        if(y>13&&y<49&&x>8&&x<72){c=y%9<2?C.mint:[36,82,94];e=[7,26,34];}
+        if(y<9)c=C.amber;
+        break;
+      case T.bark:
+        c=border?[44,46,41]:[91+(x%13)*1.3,70+(x%13),49+(x%13)*.5];
+        if(x%9<2)c=[67,51,39];
+        break;
+      case T.foliage:{
+        const n=random(x*781+y*331+99);
+        c=n>.92?[126,176,77]:n>.71?[83,145,67]:n>.39?[48,105,66]:[25,69,55];
+        if((x+y)%17<2)c=[71,125,66];
+        break;}
+      case T.stall:
+        c=border?C.dark:[93,119,118];
+        if(y>50)c=x%20<10?[220,166,88]:[53,134,143];
+        if(y>22&&y<47&&x>9&&x<72){c=(x%15<3||y%12<3)?C.dark:[88,155,155];e=[4,17,17];}
+        if(y<12)c=C.wood;
+        break;
+      case T.freight:
+        c=border?[35,48,58]:[124,98,65];
+        if(x%13<3||y%26<3)c=[88,71,52];
+        if(y>49&&y<55)c=(x+y)%18<8?[239,182,89]:[28,43,47];
+        if(y>12&&y<29&&x>12&&x<65)c=[162,155,119];
+        break;
+      case T.wayfinder:
+        c=border?C.edge:[22,47,63];
+        if(y>60&&y<74)c=C.mint;
+        if(y>20&&y<48&&((x+y)%15<3||x>60))c=[90,176,186];
+        if(y<10)c=C.amber;
+        e=y>60&&y<74?[15,65,58]:[0,0,0];
+        break;
       case T.arcade:
         c=border?C.edge:C.dark;
         if(y>60&&x>6&&x<74){c=C.purple;e=C.purple.map(v=>v*.6);}
@@ -115,6 +173,7 @@ function buildAtlas(){
   text(T.kiosk,'METRO',66,C.dark,[0,0,0]);text(T.terminal,'INFO',59,C.mint,C.mint.map(v=>v*.4));
   text(T.poster,'CITY 07',59,C.dark,[0,0,0]);text(T.vending,'SERVICE',64,C.dark,[0,0,0]);
   text(T.arcade,'ARCADE',65,C.cream,C.purple.map(v=>v*.3));
+  text(T.transit,'TRANSIT',62,C.dark,[0,0,0]);text(T.stall,'MARKET',65,C.dark,[0,0,0]);text(T.wayfinder,'DISTRICT',64,C.dark,[0,0,0]);text(T.freight,'CARGO 07',18,C.dark,[0,0,0]);
   const map=(data,name)=>{
     const t=new THREE.DataTexture(data,W,H);t.name=name;t.colorSpace=THREE.SRGBColorSpace;
     t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.anisotropy=4;t.needsUpdate=true;return t;
@@ -165,6 +224,13 @@ function sideTile(prop,isFront){
   if(kind==='antenna')return T.antenna;
   if(kind==='desk')return isFront?T.desk:T.cabinet;
   if(kind==='stock'||kind==='cabinet')return T.cabinet;
+  if(kind==='shuttle')return part==='cabin'?T.glass:part.startsWith('pod')?T.pod:T.shuttle;
+  if(kind==='shelter')return part==='sign'?T.transit:part==='seat'||part==='back'?T.slats:T.shelter;
+  if(kind==='tree')return part.startsWith('foliage')?T.foliage:part==='trunk'?T.bark:T.planter;
+  if(kind==='stall')return part.includes('post')?T.metal:part==='sign'?T.stall:T.stall;
+  if(kind==='freight')return T.freight;
+  if(kind==='wayfinder')return part==='sign'?T.wayfinder:T.metal;
+  if(kind==='monument')return part==='light'?T.lamp:T.planter;
   return T.metal;
 }
 function topTile(prop){
@@ -172,6 +238,10 @@ function topTile(prop){
   if(prop.kind==='planter')return T.green;
   if(prop.kind==='vent')return T.vent;
   if(prop.kind==='desk'||prop.kind==='terminal')return T.desk;
+  if(prop.kind==='tree')return prop.part.startsWith('foliage')?T.foliage:prop.part==='trunk'?T.bark:T.green;
+  if(prop.kind==='shuttle')return T.shuttle;
+  if(prop.kind==='shelter'||prop.kind==='stall')return prop.part==='seat'?T.slats:prop.kind==='stall'?T.stall:T.shelter;
+  if(prop.kind==='freight')return T.freight;
   return T.metal;
 }
 function paintProp(batch,prop,config){
@@ -182,7 +252,7 @@ function paintProp(batch,prop,config){
   }
   batch.floor(x,y+h/2+eps,z,w-.014,d-.014,topTile(prop));
   // Real luminous underside on the head of the actual street-lamp collider.
-  if(prop.kind==='streetlight'&&prop.part==='head')batch.floor(x,y-h/2-eps,z,w-.02,d-.02,T.lamp,0,true);
+  if(prop.kind==='streetlight'&&prop.part==='head'||prop.kind==='shelter'&&prop.part==='canopy'||prop.kind==='stall'&&prop.part==='awning')batch.floor(x,y-h/2-eps,z,w-.02,d-.02,T.lamp,0,true);
 }
 function surfaceSafe(config,x,z,r=.9){
   const p=[x,0,z];
