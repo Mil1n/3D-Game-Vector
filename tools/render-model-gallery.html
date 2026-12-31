@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><title>VECTOR local actual model capture</title><style>html,body{margin:0;background:#08121f}</style><script type=module>
+import * as THREE from 'three';
+import { createWeaponModel } from '../src/combat/WeaponSystem.js';
+import { makeEnemyVisual, disposeEnemyVisual } from '../src/combat/enemyVisuals.js';
+import { WEAPON_CONFIGS } from '../src/configs/weaponConfigs.js';
+import { ENEMY_CONFIGS } from '../src/configs/enemyConfigs.js';
+const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setSize(760,460); renderer.setPixelRatio(1);
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.03;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x101c2c);
+const key=new THREE.DirectionalLight(0xfff0de,2.1);key.position.set(1,4,5);scene.add(key);
+const fill=new THREE.DirectionalLight(0x64b8ff,1.25);fill.position.set(-5,1.5,-3);scene.add(fill);
+const rim=new THREE.DirectionalLight(0xd49dff,1.15);rim.position.set(2,3,-4);scene.add(rim);
+scene.add(new THREE.HemisphereLight(0xd0e7fd,0x293449,1.6));
+const cam=new THREE.OrthographicCamera(-1,1,1,-1,.01,50);
+const floor=new THREE.GridHelper(12,48,0x25445d,0x172b3b);scene.add(floor);
+floor.material.transparent=true;floor.material.opacity=.62;
+const pedestal=new THREE.Mesh(new THREE.CylinderGeometry(1,1,0.12,12),new THREE.MeshStandardMaterial({color:0x14283a,roughness:.62,metalness:.34}));scene.add(pedestal);
+const rimBase=new THREE.Mesh(new THREE.TorusGeometry(.96,.012,5,48),new THREE.MeshBasicMaterial({color:0x5395ae}));rimBase.rotation.x=Math.PI/2;scene.add(rimBase);
+let previous;
+window.renderArt=(kind,id)=>{
+ if(previous){scene.remove(previous.root);previous.dispose();}
+ const enemy=kind==='enemy';
+ const root=enemy?makeEnemyVisual(id,ENEMY_CONFIGS[id]).root:createWeaponModel(WEAPON_CONFIGS[id]);
+ root.position.set(0,0,0);root.rotation.set(0,0,0);root.scale.setScalar(1);
+ root.traverse(o=>{o.layers.set(0);if(o.isMesh){o.material.depthTest=true;o.material.depthWrite=o.material.transparent?false:true;}if(o.userData.armSide)o.visible=false;});
+ if(enemy){root.userData.visualParts.shield&&(root.userData.visualParts.shield.visible=false);}
+ const bounds=new THREE.Box3();
+ root.updateMatrixWorld(true);
+ root.traverse(o=>{if(o.isMesh&&o.visible&&!o.userData.armSide&& !o.name.endsWith('-shield')){o.geometry.computeBoundingBox();bounds.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));}});
+ const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
+ root.position.sub(center);root.updateMatrixWorld(true);scene.add(root);
+ const target=new THREE.Vector3(0,enemy?.02:0,0);
+ const dist=Math.max(size.x,size.y,size.z);
+ cam.position.copy(target).add(new THREE.Vector3(enemy?4.5:5.7,enemy?2.35:2.55,enemy?6:3.1).normalize().multiplyScalar(8));
+ cam.lookAt(target);const view=enemy?dist*.63:dist*.51;
+ cam.left=-view*760/460;cam.right=view*760/460;cam.top=view;cam.bottom=-view;cam.updateProjectionMatrix();
+ const baseY=-size.y/2-.16;
+ floor.position.y=baseY-.08;pedestal.position.y=baseY;rimBase.position.y=baseY+.066;
+ pedestal.scale.set(enemy?size.x*.62:dist*.47,1,enemy?size.x*.62:dist*.47);
+ rimBase.scale.setScalar(enemy?size.x*.62:dist*.47);
+ renderer.render(scene,cam);
+ previous={root,dispose:()=>{if(enemy)disposeEnemyVisual(root);else{const geo=new Set();root.traverse(o=>{if(o.geometry)geo.add(o.geometry)});geo.forEach(g=>g.dispose());root.userData.materials.forEach(m=>m.dispose());}}};
+ return renderer.domElement.toDataURL('image/webp',.91);
+};
+</script>

@@ -270,7 +270,7 @@ export class UIManager {
           <section class="daily-card"><span class="daily-card__mark" aria-hidden="true">✳</span><div><span>Дневное задание · UTC</span><h3>${escapeHTML(daily.date)}</h3><p>${escapeHTML(daily.details)}</p></div><button type="button" data-action="mode" data-value="daily" aria-pressed="${this.selectedMode === 'daily'}" class="daily-button">Выбрать задание <span>→</span></button></section>
           <section class="profile-card profile-card--v2" aria-label="Профиль оператора"><div class="profile-card__header"><span>Профиль оператора</span><b>VN-${escapeHTML(String(this.profile?.id ?? '071').slice(-3).toUpperCase())}</b></div><div class="profile-summary"><div class="level-orbit"><span>${formatInteger(progression.level ?? this.profile?.level ?? 1)}</span><small>уровень</small></div><dl class="profile-metrics"><div><dt>Успешные сеансы</dt><dd>${formatInteger(stats.wins)}</dd></div><div><dt>Лучший счёт</dt><dd>${formatInteger(stats.bestScore)}</dd></div></dl></div>${this._selectedBadgeNames().length ? `<div class="profile-badges">${this._selectedBadgeNames().map(name => `<span>${escapeHTML(name)}</span>`).join('')}</div>` : ''}<button class="profile-link" type="button" data-action="progression">Прогресс и облик <span>→</span></button></section>
         </aside></div>
-        <nav class="menu-utility" aria-label="Дополнительные разделы"><button type="button" data-action="track-workshop"><span class="utility-icon" aria-hidden="true">⌘</span><span><b>Мастерская трасс</b><small>Своя логическая трасса без боя</small></span><i>→</i></button><button type="button" data-action="achievements"><span class="utility-icon" aria-hidden="true">◈</span><span><b>Достижения</b><small>Ваши открытия</small></span><i>→</i></button><button type="button" data-action="statistics"><span class="utility-icon" aria-hidden="true">▥</span><span><b>Статистика</b><small>Архив результатов</small></span><i>→</i></button><button type="button" data-action="controls"><span class="utility-icon" aria-hidden="true">⌨</span><span><b>Управление</b><small>Клавиши и доступность</small></span><i>→</i></button></nav>
+        <nav class="menu-utility" aria-label="Дополнительные разделы"><button type="button" data-action="model-gallery"><span class="utility-icon" aria-hidden="true">◇</span><span><b>Атлас комплекса</b><small>Коллекция 3D-моделей</small></span><i>→</i></button><button type="button" data-action="track-workshop"><span class="utility-icon" aria-hidden="true">⌘</span><span><b>Мастерская трасс</b><small>Своя логическая трасса без боя</small></span><i>→</i></button><button type="button" data-action="achievements"><span class="utility-icon" aria-hidden="true">◈</span><span><b>Достижения</b><small>Ваши открытия</small></span><i>→</i></button><button type="button" data-action="statistics"><span class="utility-icon" aria-hidden="true">▥</span><span><b>Статистика</b><small>Архив результатов</small></span><i>→</i></button><button type="button" data-action="controls"><span class="utility-icon" aria-hidden="true">⌨</span><span><b>Управление</b><small>Клавиши и доступность</small></span><i>→</i></button></nav>
         <footer class="menu-footer"><span>Vector//Null · командный центр</span><span>Данные хранятся на устройстве</span></footer>
       </div>
     </main>`, 'main-menu');
@@ -754,6 +754,27 @@ export class UIManager {
     this.initialized = false;
   }
 
+  showModelGallery() {
+    this.returnView = 'main-menu';
+    this._hideHud();
+    const groups = [
+      { title: '01 / Арсенал', cards: [
+        ['carbine','VX-9 Импульс','Керамический корпус · мятная подсветка'],
+        ['scatter','SG-4 Осколок','Медный сплав · янтарная энергия'],
+        ['rail','ARX Нуль-копьё','Графитовый каркас · фиолетовые кольца'],
+        ['plasma','PX-7 Поток','Кобальтовый корпус · синий фазовый узел'],
+        ['nova','HMX-1 Сверхнова','Массивный корпус · коралловая подсветка'],
+      ] },
+      { title:'02 / Обитатели комплекса', cards:[
+        ['trooper','Контурный стрелок','Светлая броня · янтарный визор'],
+        ['hunter','Фазовый охотник','Хищный силуэт · фиолетовые сенсоры'],
+        ['warden','Страж Разлома','Тяжёлые пластины · розовое ядро'],
+      ] },
+    ];
+    const sections=groups.map(group=>`<section class="atlas-section"><h2>${group.title}</h2><div class="atlas-grid">${group.cards.map(([id,name,detail])=>`<article class="atlas-card"><img src="./model-gallery/${id}.webp" width="760" height="460" loading="lazy" decoding="async" alt="3D-модель: ${name}"><div><strong>${name}</strong><small>${detail}</small></div></article>`).join('')}</div></section>`).join('');
+    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="atlas-title"><article class="archive-panel atlas-panel"><header class="settings-header"><div><p class="eyebrow">CHROMA // VISUAL ARCHIVE</p><h1 id="atlas-title">Атлас комплекса</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content atlas-content"><div class="atlas-intro"><span class="menu-kicker"><i></i> V/N · Коллекция моделей</span><p>Настоящие рендеры 3D-объектов из игры. Откройте сеанс, чтобы увидеть их в действии на преобразованных полигонах.</p></div>${sections}</div><footer class="settings-footer"><span>Визуальный архив · Без изменения прогресса</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'model-gallery');
+  }
+
   showTrackWorkshop(){
     this.returnView='main-menu';
     if(!this.track){try{this.track=decodeTrack(localStorage.getItem('vector-track-v1')||'');}catch{this.track=sampleTrack();}}
@@ -1098,6 +1119,7 @@ export class UIManager {
     else if (action === 'difficulty') this._selectDifficulty(trigger.dataset.value);
     else if (action === 'map') this._selectMap(trigger.dataset.value);
     else if (action === 'track-workshop') this.showTrackWorkshop();
+    else if (action === 'model-gallery') this.showModelGallery();
     else if (action.startsWith('track-')) this._trackAction(action,trigger.dataset.value);
     else if (action === 'settings') this.showSettings(this.activeView === 'pause' ? 'pause' : 'main-menu');
     else if (['achievements', 'statistics', 'controls', 'progression'].includes(action)) this._showInfoView(action);
@@ -1175,7 +1197,7 @@ export class UIManager {
       return;
     }
     if (event.key !== 'Escape' || this.bindingCapture) return;
-    if (['settings', 'statistics', 'achievements', 'controls', 'track', 'progression'].includes(this.activeView)) {
+    if (['settings', 'statistics', 'achievements', 'controls', 'track', 'progression', 'model-gallery'].includes(this.activeView)) {
       event.preventDefault();
       event.stopPropagation();
       this._returnFromSubview();

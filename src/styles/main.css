@@ -42,8 +42,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .ui-noise, .ui-vignette, .overdrive-screen-effect { position: absolute; inset: 0; pointer-events: none; }
 .ui-noise {
   z-index: 30;
-  opacity: .035;
-  background-image: repeating-linear-gradient(0deg, transparent 0 2px, #d8ffff 3px, transparent 4px), repeating-linear-gradient(90deg, transparent 0 5px, #d8ffff 6px, transparent 7px);
+  opacity: .008;
+  background-image: repeating-linear-gradient(0deg, transparent 0 3px, #d8ffff 4px, transparent 5px);
   background-size: 100% 4px, 7px 100%;
   mix-blend-mode: screen;
 }
@@ -978,3 +978,24 @@ textarea:focus-visible {outline:2px solid var(--cyan);outline-offset:3px}
   .menu-screen--v2 {padding-bottom:calc(88px + env(safe-area-inset-bottom))}
   .menu-screen--v2 .mission-summary .launch-button {position:fixed;z-index:20;bottom:max(12px,env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));width:auto;min-height:48px;box-shadow:0 8px 24px #02070c9c,0 0 0 8px #0a111cbd;border-radius:11px;}
 }
+
+/* CHROMA visual archive: actual game meshes rendered against a studio backdrop. */
+.atlas-panel {width:min(1160px,100%);height:min(820px,100%);}
+.atlas-content {display:grid;gap:24px;padding-top:18px;}
+.atlas-intro {padding:16px 20px;border:1px solid #2d5063;border-radius:12px;background:linear-gradient(110deg,#1b3444,#111c2a);}
+.atlas-intro p {font-size:13px;line-height:1.55;color:#b9d1db;margin:7px 0 0;}
+.atlas-section h2 {font-size:15px;letter-spacing:.075em;color:#acdeeb;margin:0 0 12px;}
+.atlas-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;}
+.atlas-card {min-width:0;overflow:hidden;border:1px solid #334d60;border-radius:11px;background:#142230;}
+.atlas-card img {width:100%;height:auto;aspect-ratio:760/460;display:block;background:#101c2c;object-fit:contain;}
+.atlas-card div {padding:12px 14px;border-top:1px solid #334d60;}
+.atlas-card strong,.atlas-card small {display:block;}
+.atlas-card strong {font-size:15px;color:#eff8ff;}
+.atlas-card small {font-size:11px;line-height:1.5;color:#a8bdca;margin-top:5px;}
+@media (min-width:1180px){.menu-utility{grid-template-columns:repeat(5,minmax(0,1fr));}}
+@media(max-width:850px){.atlas-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:500px){.atlas-grid{grid-template-columns:1fr;}.atlas-intro{padding:12px;}.atlas-card strong{font-size:13px}.atlas-content{gap:16px}}
+.overlay-screen:has(.atlas-panel) {grid-template-rows:minmax(0,1fr);}
+.atlas-panel {height:100%;max-height:820px;min-height:0;}
+.atlas-content {display:flex;flex-direction:column;min-height:0;overflow:auto;flex:1;}
+.atlas-content > * {flex:none;}

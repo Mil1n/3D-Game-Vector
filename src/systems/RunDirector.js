@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GAME_CONFIG } from '../configs/gameConfig.js';
 import { createModeInfo, modeMetadata, modeRandom, SCENARIO_CONFIGS, SURVIVAL_WAVE_SECONDS } from '../configs/modeConfigs.js';
 
@@ -89,8 +90,11 @@ const ANOMALIES = Object.freeze([
 
 function makeObjectiveVisual() {
   const group = new THREE.Group();
+  const ringParts=[new THREE.RingGeometry(2.72,2.81,48),new THREE.RingGeometry(2.44,2.49,48)];
+  for(let i=0;i<8;i++)ringParts.push(new THREE.RingGeometry(2.85,2.98,5,1,i*Math.PI/4,.24));
+  const ringArt=mergeGeometries(ringParts);ringParts.forEach(g=>g.dispose());
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(2.6, 2.86, 48),
+    ringArt,
     new THREE.MeshBasicMaterial({ color: 0xffc857, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
   );
   ring.rotation.x = -Math.PI / 2;
@@ -103,10 +107,12 @@ function makeObjectiveVisual() {
   beam.position.y = 3.5;
   group.add(beam);
   const core = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.46, 0),
+    new THREE.IcosahedronGeometry(0.42, 0),
     new THREE.MeshStandardMaterial({ color: 0x3b2b12, emissive: 0xffb638, emissiveIntensity: 2.6, metalness: 0.72, roughness: 0.28 }),
   );
   core.position.y = 1.05;
+  const cage=new THREE.Mesh(new THREE.TorusGeometry(.53,.035,6,24),new THREE.MeshBasicMaterial({color:0xffe6a1,transparent:true,opacity:.8,depthWrite:false}));
+  cage.rotation.x=Math.PI/3;core.add(cage);
   group.add(core);
   group.userData.ring = ring;
   group.userData.beam = beam;

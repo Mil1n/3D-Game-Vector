@@ -29,19 +29,33 @@ function textureFor(theme) {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const n = hash(x + y * size + theme.variant * 71237) % 17;
-      let tone = 239 + n;
+      const panelX=x%64,panelY=y%64;
+      const edge=Math.min(panelX,panelY,63-panelX,63-panelY);
+      const bolt=(panelX-6)**2+(panelY-6)**2<6 || (panelX-57)**2+(panelY-57)**2<6;
+      let tone = 226 + n;
       if (theme.variant === 0) {
-        // Fine satin ceramic, with a quiet alternating etched pattern.
-        if ((x + y) % 16 === 0) tone -= 9;
-        if (x % 32 === 0 || y % 32 === 0) tone -= 8;
+        // Cold ceramic tiles with machined seams and subtle protective coating.
+        tone += (Math.floor(x/64)+Math.floor(y/64))%2===0 ? -8 : 10;
+        if(edge===0)tone=110;
+        else if(edge===1)tone=245;
+        else if(edge<4)tone-=27;
+        if(bolt)tone=104;
       } else if (theme.variant === 1) {
-        // Brushed industrial alloy.
-        tone -= ((hash(y + 91) % 12) + (x % 37 === 0 ? 7 : 0));
+        // Warm foundry: brushed alloy, inset seams, bands and corner rivets.
+        tone-=hash(y+91)%24;
+        if(y%32===0)tone=112;
+        if(y%32===1)tone=248;
+        if(x%64<2)tone-=53;
+        if(bolt)tone=95;
       } else {
-        // Weathered enamel: wider clustered variation and tiny scuffs.
-        tone -= hash((x >> 3) + ((y >> 3) * 29)) % 15;
-        if ((x - y + size) % 29 === 0) tone -= 9;
+        // Salt-worn relay panels and individual enamel scuffs.
+        tone-=hash((x>>3)+((y>>3)*29))%37;
+        if(edge===0)tone=104;
+        if(edge===1)tone=238;
+        if((x-y+size)%41===0)tone-=19;
+        if(bolt)tone=98;
       }
+      tone=Math.max(0,Math.min(255,tone));
       const i = (y * size + x) * 4;
       data[i] = data[i + 1] = data[i + 2] = tone;
       data[i + 3] = 255;
@@ -215,6 +229,7 @@ export class ArenaScenery {
     this._walls();
     this._architecture();
     this._skyline();
+    this._spireDetails();
     this._assemble();
     this._atmosphere();
     this._reactorDais();
@@ -445,6 +460,27 @@ export class ArenaScenery {
     }
   }
 
+  _spireDetails() {
+    // Layered graphic accents on the existing central landmark; no collision
+    // changes. All pieces sit near its tapered surface and share existing batches.
+    const {core,dais,position}=this.config.central;
+    for(let i=0;i<10;i++){
+      const angle=i*TAU/10;
+      const centerY=core.y-core.height*.18;
+      const radius=THREE.MathUtils.lerp(core.bottomRadius,core.topRadius,.32);
+      const frame=radialFrame(radius,centerY,angle,true);
+      frame.position[0]+=position[0];frame.position[2]+=position[1];
+      this._onFrame('detail','dark',frame,[0,0,0],[.30,core.height*.29,.14]);
+      this._onFrame('detail','trim',frame,[0,0,.085],[.06,core.height*.22,.012]);
+    }
+    for(let i=0;i<12;i++){
+      const a=i*TAU/12;
+      const f=radialFrame(dais.radius*.94,dais.y+dais.height*.5+.027,a,true);
+      f.position[0]+=position[0];f.position[2]+=position[1];
+      this._onFrame('base','trim',f,[0,0,0],[.62,.009,.16]);
+    }
+  }
+
   _assemble() {
     for (const [key,batch] of this.batches) {
       const mesh=new THREE.InstancedMesh(this.geometries[batch.geometry],this.materials[batch.material],batch.items.length);
@@ -491,7 +527,9 @@ export class ArenaScenery {
     const material = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: false,
       uniforms: {
-        horizon: { value: new THREE.Color(0x172536) },
+        horizon: { value: new THREE.Color(this.theme.variant===1?0x594137:this.theme.variant===2?0x2d5157:0x293f65) },
+        atmosphereVariant: { value: this.theme.variant },
+        atmosphereDetail: { value: 1 },
         zenith: { value: new THREE.Color(this.theme.zenith) },
         haze: { value: new THREE.Color(this.theme.haze) },
       },
@@ -503,12 +541,39 @@ export class ArenaScenery {
         }`,
       fragmentShader: `varying vec3 vDirection;
         uniform vec3 horizon; uniform vec3 zenith; uniform vec3 haze;
+        uniform float atmosphereVariant; uniform float atmosphereDetail;
+        float hash21(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        float noise2(vec2 p) {
+          vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
+          return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y);
+        }
+        float mistBands(vec2 p) { return .55*noise2(p)+.28*noise2(p*2.08)+.12*noise2(p*4.1); }
         void main() {
           vec3 ray = normalize(vDirection);
           float height = clamp(ray.y, 0.0, 1.0);
           vec3 color = mix(horizon, zenith, smoothstep(0.0, 1.0, height));
-          float mist = smoothstep(0.0, 0.16, height) * (1.0 - smoothstep(0.18, 0.55, height));
-          color = mix(color, haze, mist * 0.44);
+          vec2 angular=vec2(atan(ray.z,ray.x),ray.y);
+          float hazeBand=smoothstep(-.04,.05,ray.y)*(1.0-smoothstep(.22,.62,height));
+          float clouds=atmosphereDetail>.5?mistBands(vec2(angular.x*3.0, angular.y*12.0))-.26:0.14;
+          color=mix(color,haze,clamp(clouds*hazeBand*1.35,0.0,.62));
+          vec3 orbDir=normalize(vec3(-.44,.27,-.88));
+          if(atmosphereVariant>1.5) orbDir=normalize(vec3(.58,.30,-.71));
+          if(atmosphereVariant>.5&&atmosphereVariant<1.5) orbDir=normalize(vec3(-.70,.22,-.62));
+          float angle=acos(clamp(dot(ray,orbDir),-1.0,1.0));
+          float radius=atmosphereVariant>.5&&atmosphereVariant<1.5?.075:.046;
+          vec3 lightColor=atmosphereVariant<.5?vec3(.24,.47,.8):atmosphereVariant<1.5?vec3(.95,.37,.11):vec3(.30,.75,.66);
+          color+=lightColor*exp(-angle*angle/0.024)*(.19+.22*atmosphereVariant/2.0);
+          float edge=1.0-smoothstep(radius-.004,radius+.002,angle);
+          vec3 orbCol=atmosphereVariant>.5&&atmosphereVariant<1.5?vec3(1.0,.58,.24):vec3(.26,.39,.61);
+          orbCol*=atmosphereDetail>.5?.56+.44*noise2(angular*74.0):.8;
+          color=mix(color,orbCol,edge*.90);
+          float rim=(angle-radius)*85.0;
+          color+=lightColor*exp(-rim*rim)*.31;
+          if(atmosphereVariant<.5 && atmosphereDetail>.5) {
+            vec2 starGrid=angular*160.0, cell=floor(starGrid);
+            float star=step(.992,hash21(cell))*max(0.0,1.0-length(fract(starGrid)-.5)*7.0);
+            color+=vec3(.54,.70,1.0)*star*smoothstep(.10,.4,height)*(1.0-edge);
+          }
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -526,6 +591,7 @@ export class ArenaScenery {
     this.reducedMotion=Boolean(reducedMotion);
     this.layers.detail.visible=this.quality!=='low';
     this.layers.high.visible=this.quality==='high';
+    if(this.sky) this.sky.material.uniforms.atmosphereDetail.value=this.quality==='low'?0:1;
     if(this.reducedMotion || this.quality==='low') this.materials.pulse.emissiveIntensity=0.38;
   }
 

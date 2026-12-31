@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sculptedBox, tintGeometry, cosmeticMesh, armouredTorso, robotHelmet, batchCosmeticChildren } from '../visuals/modelArt.js';
 
 const FALLBACK_COLORS = Object.freeze({
   trooper: 0xffa43a,
@@ -38,26 +39,26 @@ function place(object, position = null, rotation = null, scale = null) {
 function makeMaterials(type, accentValue) {
   const accent = new THREE.Color(accentValue ?? FALLBACK_COLORS[type] ?? 0xff684d);
   const armorColors = {
-    trooper: 0x34434b,
-    hunter: 0x252736,
-    warden: 0x493754,
+    trooper: 0xa2a9ae,
+    hunter: 0x4d386b,
+    warden: 0x5d4667,
   };
   const armorLightColors = {
-    trooper: 0x52636a,
-    hunter: 0x3d3552,
-    warden: 0x684a72,
+    trooper: 0xd7d3ba,
+    hunter: 0xafa0c9,
+    warden: 0xcaa7a8,
   };
   const armor = new THREE.MeshStandardMaterial({
     color: armorColors[type] ?? armorColors.trooper,
     emissive: accent,
     emissiveIntensity: type === 'hunter' ? 0.24 : 0.16,
-    roughness: 0.48,
-    metalness: 0.62,
+    roughness: 0.38,
+    metalness: 0.34,
   });
   const armorLight = new THREE.MeshStandardMaterial({
     color: armorLightColors[type] ?? armorLightColors.trooper,
-    roughness: 0.4,
-    metalness: 0.72,
+    roughness: 0.34,
+    metalness: 0.48,
   });
   const dark = new THREE.MeshStandardMaterial({
     color: 0x11191e,
@@ -72,12 +73,31 @@ function makeMaterials(type, accentValue) {
     metalness: 0.22,
   });
   glow.userData.baseEmissiveIntensity = glow.emissiveIntensity;
-  return { armor, armorLight, dark, glow, all: [armor, armorLight, dark, glow] };
+  const proxy = new THREE.MeshBasicMaterial({visible:false});
+  for (const material of [armor, armorLight, dark, glow]) material.vertexColors = true;
+  return { armor, armorLight, dark, glow, proxy, all: [armor, armorLight, dark, glow, proxy] };
 }
 
-function makeBuilder(root, visualRoot, hitMeshes) {
+function makeBuilder(root, visualRoot, hitMeshes, materials) {
   const mesh = (parent, geometry, material, options = {}) => {
-    const object = new THREE.Mesh(geometry, material);
+    const box = geometry.type === 'BoxGeometry';
+    const panel = box && material !== materials.glow && material !== materials.dark;
+    const sculpt = options.artGeometry ?? (box ? sculptedBox([
+      geometry.parameters.width,geometry.parameters.height,geometry.parameters.depth,
+    ],{panel,bevel: material === materials.dark ? .64 : .46,style:panel?'alloy':'carbon'}) : null);
+    const artMaterial=options.artMaterial ?? material;
+    // Keep an identical raycast proxy for the original registered hit volume.
+    // The sculpted outer surface and added details never participate in hits.
+    let object;
+    if(sculpt && options.hitZone){
+      object = new THREE.Mesh(geometry, materials.proxy);
+      cosmeticMesh(object,sculpt,artMaterial,'ART_'+(options.name??'armour'));
+    } else {
+      const art = sculpt ?? geometry;
+      if(sculpt) geometry.dispose();
+      if(artMaterial.vertexColors && !art.hasAttribute('color')) tintGeometry(art);
+      object = new THREE.Mesh(art,artMaterial);
+    }
     object.name = options.name ?? geometry.type;
     object.castShadow = options.castShadow ?? false;
     object.receiveShadow = options.receiveShadow ?? false;
@@ -103,7 +123,13 @@ function makeBuilder(root, visualRoot, hitMeshes) {
     parent.add(object);
     return object;
   };
-  return { mesh, group, anchor, root };
+  const plate=(parent,size,pos,material=materials.armorLight,rot=[0,0,0],name='ART_plate')=>
+    cosmeticMesh(parent,sculptedBox(size,{bevel:.38,panel:size[0]>.25&&size[1]>.22&&size[2]>.18,style:'alloy'}),material,name,pos,rot);
+  const oval=(parent,radius,pos,material=materials.armor,scale=[1,1,1],name='ART_joint')=>
+    cosmeticMesh(parent,tintGeometry(new THREE.SphereGeometry(radius,12,8)),material,name,pos,[0,0,0],scale);
+  const jewel=(parent,radius,pos,material=materials.glow,scale=[1,1,1],name='ART_sensor')=>
+    cosmeticMesh(parent,tintGeometry(new THREE.IcosahedronGeometry(radius,0)),material,name,pos,[0,0,0],scale);
+  return { mesh, group, anchor, plate, jewel, oval, root };
 }
 
 function addShield(type, config, visualRoot, materials, builder) {
@@ -127,12 +153,15 @@ function addShield(type, config, visualRoot, materials, builder) {
 }
 
 function buildTrooper(root, visualRoot, config, materials, builder) {
-  const { mesh, group, anchor } = builder;
+  const { mesh, group, anchor, plate, jewel, oval } = builder;
   const legs = [];
   const legGeometry = new THREE.BoxGeometry(0.24, 0.82, 0.28);
   for (const side of [-1, 1]) {
     const leg = group(visualRoot, side < 0 ? 'left-leg' : 'right-leg', { position: [side * 0.24, 0.42, 0] });
     mesh(leg, legGeometry, materials.dark, { name: 'leg-armor', hitZone: 'limb' });
+    plate(leg,[.28,.34,.29],[0,.12,.02],materials.armorLight,[.10,0,0],'ART_shin');
+    plate(leg,[.29,.15,.38],[0,-.335,.066],materials.dark,[0,0,0],'ART_boot');
+    jewel(leg,.066,[0,.13,.175],materials.glow,[1,.68,.42],'ART_knee-sensor');
     legs.push(leg);
   }
 
@@ -140,7 +169,7 @@ function buildTrooper(root, visualRoot, config, materials, builder) {
     name: 'pelvis', position: [0, 0.82, 0], hitZone: 'body',
   });
   const body = mesh(visualRoot, new THREE.BoxGeometry(0.82, 0.82, 0.48), materials.armor, {
-    name: 'torso', position: [0, 1.3, 0], hitZone: 'body',
+    name: 'torso', position: [0, 1.3, 0], hitZone: 'body', artGeometry: armouredTorso(.83,.82,.50,'trooper'),
   });
   mesh(visualRoot, new THREE.BoxGeometry(0.58, 0.27, 0.11), materials.armorLight, {
     name: 'chest-plate', position: [0, 1.4, 0.29],
@@ -151,12 +180,26 @@ function buildTrooper(root, visualRoot, config, materials, builder) {
       name: 'shoulder', position: [side * 0.55, 1.48, 0], rotation: [0, 0, side * 0.08],
     });
   }
+  // Armoured operator silhouette: pale chest plates over a graphite underbody.
+  for(const side of [-1,1]){
+    oval(visualRoot,.20,[side*.48,1.27,.04],materials.dark,[.66,1,.73],'ART_upper-arm');
+    plate(visualRoot,[.25,.30,.32],[side*.45,1.12,.28],materials.armorLight,[-.65,0,side*.12],'ART_forearm');
+    oval(visualRoot,.102,[side*.44,1.02,.37],materials.dark,[.8,1,.9],'ART_hand');
+    plate(visualRoot,[.16,.19,.15],[side*.33,.91,.08],materials.dark,[0,0,side*.14],'ART_hip-guard');
+    plate(visualRoot,[.31,.17,.1],[side*.23,1.51,.245],materials.armorLight,[0,0,side*.20],'ART_chevron-chest');
+  }
+  plate(visualRoot,[.54,.18,.18],[0,1.71,-.12],materials.dark,[0,0,0],'ART_collar');
+  plate(visualRoot,[.43,.58,.18],[0,1.31,-.29],materials.armorLight,[0,0,0],'ART_packshell');
   const head = mesh(visualRoot, new THREE.BoxGeometry(0.43, 0.34, 0.4), materials.dark, {
-    name: 'helmet', position: [0, 1.91, 0], hitZone: 'head',
+    name: 'helmet', position: [0, 1.91, 0], hitZone: 'head', artGeometry: robotHelmet(.48,.39,.45), artMaterial: materials.armorLight,
   });
   const visor = mesh(visualRoot, new THREE.BoxGeometry(0.34, 0.085, 0.055), materials.glow, {
-    name: 'visor', position: [0, 1.94, 0.225],
+    name: 'visor', position: [0, 1.94, 0.227],
   });
+
+  oval(visualRoot,.20,[0,2.015,-.02],materials.armor,[1.03,.44,1.08],'ART_helmet-crown');
+  plate(visualRoot,[.29,.10,.12],[0,1.815,.17],materials.dark,[.12,0,0],'ART_jaw');
+  for(const side of [-1,1]) oval(visualRoot,.115,[side*.216,1.91,-.018],materials.dark,[.36,1,.92],'ART_ear-guard');
 
   const weapon = group(visualRoot, 'burst-rifle', { position: [0.46, 1.25, 0.27], rotation: [-0.04, -0.08, 0] });
   mesh(weapon, new THREE.BoxGeometry(0.25, 0.22, 0.72), materials.dark, {
@@ -165,6 +208,8 @@ function buildTrooper(root, visualRoot, config, materials, builder) {
   mesh(weapon, new THREE.CylinderGeometry(0.055, 0.075, 0.82, 7), materials.armorLight, {
     name: 'barrel', position: [0, 0.01, 0.91], rotation: [Math.PI / 2, 0, 0],
   });
+  plate(weapon,[.30,.16,.50],[0,.025,.39],materials.armorLight,[0,0,0],'ART_energy-housing');
+  plate(weapon,[.12,.12,.17],[0,-.07,.62],materials.dark,[0,0,0],'ART_grip-shell');
   const telegraphLights = [];
   for (let index = 0; index < 3; index += 1) {
     telegraphLights.push(mesh(weapon, new THREE.BoxGeometry(0.075, 0.06, 0.1), materials.glow, {
@@ -176,16 +221,23 @@ function buildTrooper(root, visualRoot, config, materials, builder) {
 }
 
 function buildHunter(root, visualRoot, config, materials, builder) {
-  const { mesh, group, anchor } = builder;
+  const { mesh, group, anchor, plate, jewel, oval } = builder;
   const body = mesh(visualRoot, new THREE.OctahedronGeometry(0.62, 0), materials.armor, {
-    name: 'hunter-body', position: [0, 1.05, 0], scale: [0.86, 1.12, 0.76], hitZone: 'body',
+    name: 'hunter-body', position: [0, 1.05, 0], scale: [0.86, 1.12, 0.76], hitZone: 'body', artGeometry: armouredTorso(1.0,1.16,.90,'hunter'),
   });
   mesh(visualRoot, new THREE.BoxGeometry(0.62, 0.22, 0.48), materials.armorLight, {
     name: 'carapace', position: [0, 1.18, -0.2], rotation: [-0.16, 0, 0],
   });
   const head = mesh(visualRoot, new THREE.ConeGeometry(0.34, 0.64, 3), materials.glow, {
-    name: 'hunter-head', position: [0, 1.57, 0.34], rotation: [Math.PI / 2, 0, 0], hitZone: 'head',
+    name: 'hunter-head', position: [0, 1.57, 0.34], rotation: [Math.PI / 2, 0, 0], hitZone: 'head', artGeometry: robotHelmet(.63,.60,.48), artMaterial: materials.armor,
   });
+  // Low forward silhouette, asymmetric armour fins and a faceted luminous eye.
+  for (const side of [-1,1]) {
+    plate(visualRoot,[.23,.38,.43],[side*.3,1.29,-.10],materials.armorLight,[.18,side*.32,side*.3],'ART_hunter-pauldron');
+    plate(visualRoot,[.15,.21,.40],[side*.21,1.53,.22],materials.dark,[.20,side*.36,side*.18],'ART_hunter-face');
+    jewel(visualRoot,.078,[side*.13,1.58,.60],materials.glow,[1.24,.5,.5],'ART_hunter-eye');
+    oval(visualRoot,.125,[side*.32,1.24,.11],materials.dark,[.8,1,.8],'ART_hunter-joint');
+  }
   const core = mesh(visualRoot, new THREE.OctahedronGeometry(0.18, 0), materials.glow, {
     name: 'phase-core', position: [0, 1.08, 0.5],
   });
@@ -197,6 +249,8 @@ function buildHunter(root, visualRoot, config, materials, builder) {
       position: [side * 0.34, 0.52, -0.02], rotation: [0.08, 0, side * -0.2],
     });
     mesh(leg, legGeometry, materials.dark, { name: 'stilt', hitZone: 'limb' });
+    plate(leg,[.20,.30,.27],[0,.11,.015],materials.armorLight,[.12,0,0],'ART_hunter-joint');
+    plate(leg,[.23,.15,.34],[0,-.33,.06],materials.armor,[0,0,0],'ART_hunter-foot');
     legs.push(leg);
   }
 
@@ -208,6 +262,8 @@ function buildHunter(root, visualRoot, config, materials, builder) {
       position: [side * 0.58, 1.14, 0.26], rotation: [0.08, 0, side * 0.46],
     });
     mesh(blade, bladeGeometry, materials.glow, { name: 'phase-blade', position: [0, -0.17, 0.12], hitZone: 'limb' });
+    plate(blade,[.28,.38,.29],[0,.18,.08],materials.armorLight,[0,0,0],'ART_hunter-blade-guard');
+    plate(blade,[.20,.23,.27],[0,.35,-.04],materials.dark,[0,0,0],'ART_hunter-claw-joint');
     bladeTips.push(anchor(blade, 'blade-tip', [0, -0.73, 0.12]));
     blade.userData.side = side;
     blades.push(blade);
@@ -227,13 +283,23 @@ function buildHunter(root, visualRoot, config, materials, builder) {
 }
 
 function buildWarden(root, visualRoot, config, materials, builder) {
-  const { mesh, group, anchor } = builder;
+  const { mesh, group, anchor, plate, jewel, oval } = builder;
   const body = mesh(visualRoot, new THREE.BoxGeometry(1.46, 1.42, 0.82), materials.armor, {
-    name: 'citadel-body', position: [0, 1.42, 0], scale: [1, 1, 0.92], hitZone: 'body',
+    name: 'citadel-body', position: [0, 1.42, 0], scale: [1, 1, 0.92], hitZone: 'body', artGeometry: armouredTorso(1.46,1.42,.90,'warden'),
   });
   const head = mesh(visualRoot, new THREE.OctahedronGeometry(0.39, 0), materials.glow, {
-    name: 'warden-head', position: [0, 2.38, 0.06], scale: [1, 1.1, 0.85], hitZone: 'head',
+    name: 'warden-head', position: [0, 2.38, 0.06], scale: [1, 1.1, 0.85], hitZone: 'head', artGeometry: robotHelmet(.73,.72,.69), artMaterial: materials.armor,
   });
+  plate(visualRoot,[.74,.19,.68],[0,2.10,.01],materials.armorLight,[0,0,0],'ART_warden-neck');
+  plate(visualRoot,[.62,.13,.14],[0,2.51,.32],materials.dark,[0,0,0],'ART_warden-visor-frame');
+  plate(visualRoot,[.37,.07,.07],[0,2.48,.41],materials.glow,[0,0,0],'ART_warden-visor');
+  for (const side of [-1,1]){
+    plate(visualRoot,[.37,.64,.25],[side*.56,1.65,.43],materials.armorLight,[0,side*.28,side*.2],'ART_warden-chest-frame');
+    plate(visualRoot,[.48,.46,.54],[side*.66,1.97,-.02],materials.armorLight,[0,0,side*.16],'ART_warden-shoulder');
+    plate(visualRoot,[.27,.52,.24],[side*.52,1.29,-.44],materials.dark,[0,0,side*.08],'ART_warden-back-frame');
+    jewel(visualRoot,.10,[side*.29,2.38,.39],materials.glow,[1,.50,.40],'ART_warden-optic');
+    oval(visualRoot,.17,[side*.71,1.84,.12],materials.dark,[1,1,1],'ART_warden-joint');
+  }
   const coreMaterial = materials.glow.clone();
   coreMaterial.emissiveIntensity = 2.35;
   coreMaterial.userData.baseEmissiveIntensity = coreMaterial.emissiveIntensity;
@@ -248,6 +314,9 @@ function buildWarden(root, visualRoot, config, materials, builder) {
   for (const side of [-1, 1]) {
     const leg = group(visualRoot, side < 0 ? 'left-pillar-leg' : 'right-pillar-leg', { position: [side * 0.43, 0.48, 0] });
     mesh(leg, legGeometry, materials.dark, { name: 'pillar-leg', hitZone: 'limb' });
+    plate(leg,[.48,.43,.57],[0,.04,.05],materials.armorLight,[.04,0,0],'ART_warden-shin');
+    plate(leg,[.49,.18,.68],[0,-.36,.10],materials.dark,[0,0,0],'ART_warden-foot');
+    jewel(leg,.11,[0,.19,.35],materials.glow,[1,.62,.34],'ART_warden-knee');
     legs.push(leg);
   }
 
@@ -258,6 +327,8 @@ function buildWarden(root, visualRoot, config, materials, builder) {
   for (const side of [-1, 1]) {
     const pylon = group(visualRoot, side < 0 ? 'left-pylon' : 'right-pylon', { position: [side * 1.02, 1.66, -0.03] });
     mesh(pylon, pylonGeometry, materials.armorLight, { name: 'pylon-armor', hitZone: 'limb' });
+    plate(pylon,[.37,.77,.18],[0,-.05,-.2],materials.dark,[0,0,0],'ART_pylon-back');
+    plate(pylon,[.44,.19,.46],[0,.49,0],materials.armor,[0,0,0],'ART_pylon-cap');
     for (let index = 0; index < 2; index += 1) {
       const light = mesh(pylon, nodeGeometry, materials.glow, {
         name: `orb-node-${index + 1}`, position: [0, 0.28 - index * 0.52, 0.26], scale: [0.72, 0.72, 0.72],
@@ -298,7 +369,7 @@ export function makeEnemyVisual(type, config) {
   root.add(visualRoot);
   const hitMeshes = [];
   const materials = makeMaterials(type, config.color);
-  const builder = makeBuilder(root, visualRoot, hitMeshes);
+  const builder = makeBuilder(root, visualRoot, hitMeshes, materials);
 
   let visualParts;
   if (type === 'hunter') visualParts = buildHunter(root, visualRoot, config, materials, builder);
@@ -313,6 +384,7 @@ export function makeEnemyVisual(type, config) {
   root.userData.visualParts = visualParts;
   root.userData.glowMaterial = materials.glow;
   root.userData.groundOffset = ENEMY_GROUND_OFFSET;
+  batchCosmeticChildren(visualRoot);
   return { root, hitMeshes };
 }
 

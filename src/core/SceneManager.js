@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VIEWMODEL_LAYER } from '../visuals/modelArt.js';
 
 const DEFAULT_SETTINGS = Object.freeze({
   antialias: true,
@@ -92,7 +93,7 @@ export class SceneManager {
     this.renderer.toneMappingExposure = this.settings.exposure;
     this.renderer.shadowMap.enabled = Boolean(this.settings.shadows);
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.info.autoReset = true;
+    this.renderer.info.autoReset = false;
 
     this.scene = new THREE.Scene();
     this.scene.name = 'VECTOR_NULL_WORLD';
@@ -117,6 +118,16 @@ export class SceneManager {
     this.environment.name = 'SCENE_LIGHTING';
     this.scene.add(this.environment);
     this._createLighting();
+    // Stable studio lighting for the first-person art; independent of the
+    // arena's world lighting and phase colours.
+    const soft = new THREE.HemisphereLight(0xe4f3ff, 0x4d5574, 1.65);
+    const key = new THREE.DirectionalLight(0xfaf5eb, 2.0);
+    key.position.set(-2,3,1);key.target.position.set(0,0,-1);
+    const rim = new THREE.DirectionalLight(0x88c8ff,1.15);
+    rim.position.set(2,1,-2);rim.target.position.set(0,0,-1);
+    for(const object of [soft,key,key.target,rim,rim.target]) {
+      object.layers.set(VIEWMODEL_LAYER);this.camera.add(object);
+    }
 
     this._onResize = () => this.resize();
     if (typeof window !== 'undefined') {
@@ -273,7 +284,26 @@ export class SceneManager {
     this.lights.magenta.intensity = 14 + Math.sin(this._elapsed * 1.17 + 1.8) * 2;
 
     const started = typeof performance !== 'undefined' ? performance.now() : 0;
+    this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera);
+    const rigVisible=this.camera.children.some(o=>o.userData.artDirection && o.visible);
+    if(rigVisible) {
+      const background=this.scene.background, mask=this.camera.layers.mask;
+      const autoClear=this.renderer.autoClear, shadowUpdate=this.renderer.shadowMap.autoUpdate;
+      try {
+        this.scene.background=null;
+        this.renderer.autoClear=false;
+        this.renderer.shadowMap.autoUpdate=false;
+        this.renderer.clearDepth();
+        this.camera.layers.set(VIEWMODEL_LAYER);
+        this.renderer.render(this.scene,this.camera);
+      } finally {
+        this.camera.layers.mask=mask;
+        this.scene.background=background;
+        this.renderer.autoClear=autoClear;
+        this.renderer.shadowMap.autoUpdate=shadowUpdate;
+      }
+    }
     const elapsedMs = typeof performance !== 'undefined' ? performance.now() - started : 0;
     this._frameAccumulator += Math.max(0, Number(elapsedSeconds) || 0);
     this._frameSamples += 1;

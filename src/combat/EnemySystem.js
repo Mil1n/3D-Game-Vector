@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pickupArt } from '../visuals/modelArt.js';
 import { ENEMY_CONFIGS } from '../configs/enemyConfigs.js';
 import {
   disposeEnemyVisual,
@@ -117,9 +118,10 @@ function createHazardPool(scene, size = 12) {
 }
 
 function createPickupPool(scene, size = 20) {
-  const geometry = new THREE.OctahedronGeometry(0.3);
+  const geometries = Object.fromEntries(['health','armor','ammo'].map(kind=>[kind,pickupArt(kind)]));
+  const geometry = geometries.ammo;
   const items = Array.from({ length: size }, () => {
-    const material = new THREE.MeshStandardMaterial({ color: 0x5ee7ff, emissive: 0x5ee7ff, emissiveIntensity: 1.5, roughness: 0.25 });
+    const material = new THREE.MeshStandardMaterial({ color: 0x5ee7ff, emissive: 0x5ee7ff, emissiveIntensity: .82, roughness: 0.32, metalness:.24, vertexColors:true });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.visible = false;
     scene.add(mesh);
@@ -128,6 +130,7 @@ function createPickupPool(scene, size = 20) {
   let cursor = 0;
   return {
     geometry,
+    geometries,
     items,
     next() {
       const item = items[cursor];
@@ -876,6 +879,7 @@ export class EnemySystem {
     const needsHealth = (this.player.health ?? 100) < (this.player.maxHealth ?? 100) * 0.55;
     pickup.type = needsHealth && this.random() < 0.58 ? 'health' : this.random() < 0.72 ? 'ammo' : 'armor';
     pickup.value = pickup.type === 'health' ? 24 : pickup.type === 'armor' ? 18 : 28;
+    pickup.mesh.geometry = this.pickups.geometries[pickup.type];
     pickup.mesh.material.color.set(pickup.type === 'health' ? 0x55f29a : pickup.type === 'armor' ? 0x5ee7ff : 0xffd45b);
     pickup.mesh.material.emissive.set(pickup.mesh.material.color);
     pickup.mesh.position.copy(position).add(new THREE.Vector3(0, 0.55, 0));
@@ -1171,7 +1175,7 @@ export class EnemySystem {
       this.scene.remove(pickup.mesh);
       pickup.mesh.material.dispose();
     }
-    this.pickups.geometry.dispose();
+    Object.values(this.pickups.geometries).forEach(geometry=>geometry.dispose());
   }
 }
 

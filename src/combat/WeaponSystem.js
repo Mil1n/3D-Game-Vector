@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sculptedBox, profileShell, curledGlove, tintGeometry, segmentedSleeve, VIEWMODEL_LAYER } from '../visuals/modelArt.js';
 import { WEAPON_CONFIGS, WEAPON_ORDER } from '../configs/weaponConfigs.js';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -41,26 +42,33 @@ function resolveConfig(id) {
   return config;
 }
 
-function createWeaponModel(config) {
+export function createWeaponModel(config) {
   const group = new THREE.Group();
   group.name = `Viewmodel ${config.id}`;
   const weaponColor = config.color ?? 0x5ee7ff;
+  const art = {
+    carbine: { shell: 0x627d8b, plate: 0xa2b4b8, shadow: 0x18272e, style: 'ceramic' },
+    scatter: { shell: 0x65443f, plate: 0xca945d, shadow: 0x251d1d, style: 'alloy' },
+    rail: { shell: 0x3c345d, plate: 0x9888be, shadow: 0x171628, style: 'carbon' },
+    plasma: { shell: 0x2d537b, plate: 0x8db5cb, shadow: 0x132b44, style: 'ceramic' },
+    nova: { shell: 0x633f3b, plate: 0xc39779, shadow: 0x24171d, style: 'alloy' },
+  }[config.id] ?? { shell: 0x426779, plate: 0xa4b5c2, shadow: 0x19282b, style: 'ceramic' };
   const shell = new THREE.MeshStandardMaterial({
-    color: 0x263a43,
+    color: art.shell,
     emissive: 0x0b1418,
     emissiveIntensity: 0.9,
-    roughness: 0.38,
-    metalness: 0.68,
+    roughness: 0.33,
+    metalness: 0.37,
   });
   const shellLight = new THREE.MeshStandardMaterial({
-    color: 0x455c66,
+    color: art.plate,
     emissive: 0x18272d,
     emissiveIntensity: 0.78,
-    roughness: 0.44,
-    metalness: 0.56,
+    roughness: 0.36,
+    metalness: 0.40,
   });
   const dark = new THREE.MeshStandardMaterial({
-    color: 0x0c1419,
+    color: art.shadow,
     emissive: 0x020405,
     emissiveIntensity: 0.65,
     roughness: 0.52,
@@ -75,21 +83,21 @@ function createWeaponModel(config) {
   });
   const glow = new THREE.MeshBasicMaterial({ color: weaponColor, toneMapped: false });
   const sleeve = new THREE.MeshStandardMaterial({
-    color: 0x173047,
+    color: 0x253d54,
     emissive: 0x07131f,
     emissiveIntensity: 0.72,
     roughness: 0.72,
     metalness: 0.22,
   });
   const glove = new THREE.MeshStandardMaterial({
-    color: 0x111820,
+    color: 0x26303d,
     emissive: 0x030608,
     emissiveIntensity: 0.62,
     roughness: 0.82,
     metalness: 0.18,
   });
   const armor = new THREE.MeshStandardMaterial({
-    color: 0x587384,
+    color: 0x9daebf,
     emissive: 0x14242d,
     emissiveIntensity: 0.65,
     roughness: 0.46,
@@ -108,7 +116,10 @@ function createWeaponModel(config) {
   const pulseParts = [];
   const spinParts = [];
   const motionParts = [];
-  const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const geometryCache = new Map();
+  const materials = [shell,shellLight,dark,accent,glow,sleeve,glove,armor];
+  materials.forEach(m => { m.vertexColors = true; });
+  group.userData.artDirection = 'CHROMA / faceted ceramic and alloy';
   const addMesh = (
     geometry,
     position,
@@ -117,6 +128,7 @@ function createWeaponModel(config) {
     scale = [1, 1, 1],
     metadata = {},
   ) => {
+    if (!geometry.hasAttribute('color')) tintGeometry(geometry);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(...position);
     mesh.rotation.set(...rotation);
@@ -131,9 +143,17 @@ function createWeaponModel(config) {
     details.push(mesh);
     return mesh;
   };
-  const addBox = (size, position, material = shell, rotation = [0, 0, 0], metadata = {}) => (
-    addMesh(boxGeometry, position, material, rotation, size, metadata)
-  );
+  const addBox = (size, position, material = shell, rotation = [0, 0, 0], metadata = {}) => {
+    const panel = (material === shell || material === shellLight || metadata.role === 'hand-armor')
+      && size[0] > .11 && size[1] > .07 && size[2] > .12;
+    const profiled=material===shell && size[2]>.42;
+    const fingers=metadata.name?.includes('curled fingers')??false;
+    const key = size.join(',') + ':' + panel + ':' + profiled + ':' + (metadata.role??'') + ':' + fingers;
+    if (!geometryCache.has(key)) geometryCache.set(key, fingers ? curledGlove(size) : profiled ? profileShell(size,config.id) : sculptedBox(size, {
+      panel, normalize: true, bevel: metadata.role === 'hand' ? .58 : .32, style: art.style,
+    }));
+    return addMesh(geometryCache.get(key), position, material, rotation, size, metadata);
+  };
   const addCylinder = (
     radiusTop,
     radiusBottom,
@@ -190,7 +210,7 @@ function createWeaponModel(config) {
     const direction = to.clone().sub(from);
     const length = direction.length();
     const mesh = addMesh(
-      new THREE.CylinderGeometry(radiusEnd, radiusStart, length, 8, 1, false),
+      role === 'sleeve' ? segmentedSleeve(radiusStart,radiusEnd,length) : new THREE.CylinderGeometry(radiusEnd, radiusStart, length, 12, 1, false),
       from.clone().add(to).multiplyScalar(0.5).toArray(),
       material,
       [0, 0, 0],
@@ -392,7 +412,7 @@ function createWeaponModel(config) {
   );
   group.add(muzzle);
   group.userData.muzzle = muzzle;
-  group.userData.materials = [shell, shellLight, dark, accent, glow, sleeve, glove, armor];
+  group.userData.materials = materials;
   group.userData.modelStyle = modelStyle;
   group.userData.partCount = details.length;
   group.userData.weaponPartCount = details.length - armParts.length;
@@ -416,12 +436,12 @@ function createWeaponModel(config) {
   group.scale.setScalar(config.viewModel?.scale ?? 0.92);
   group.traverse((child) => {
     child.frustumCulled = false;
-    // Viewmodels ignore world depth, so paint their own far parts first to
-    // preserve a readable internal silhouette without wall clipping.
-    child.renderOrder = 100 + Math.round((child.position.z + 2) * 100);
+    // Render the visible rig in the camera-only pass. Its surfaces occlude
+    // each other normally, without intersecting the world depth buffer.
+    child.layers.set(VIEWMODEL_LAYER);
     if (child.isMesh) {
-      child.material.depthTest = false;
-      child.material.depthWrite = false;
+      child.material.depthTest = true;
+      child.material.depthWrite = true;
     }
   });
   return group;

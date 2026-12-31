@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
+import { sculptedBox } from '../visuals/modelArt.js';
 
 import { DEFAULT_MAP_ID, resolveMapConfig } from '../configs/mapConfigs.js';
 import { ARENA_COLLISION_GROUP } from './Arena.js';
@@ -26,10 +27,11 @@ export class ExplosivePropSystem {
     this.group = new THREE.Group();
     this.group.name = 'EXPLOSIVE_CONTAINERS';
     scene.add(this.group);
-    this.geometry = new THREE.BoxGeometry(1, 1, 1);
+    this.geometry = sculptedBox([1,1,1],{bevel:.47,panel:true});
+    this.coreGeometry = new THREE.CylinderGeometry(.50,.50,1,8);
     this.ringGeometry = new THREE.TorusGeometry(1, 0.025, 4, 48);
-    this.shellMaterial = new THREE.MeshStandardMaterial({ color: 0x273342, metalness: 0.7, roughness: 0.4 });
-    this.trimMaterial = new THREE.MeshStandardMaterial({ color: COLOR, metalness: 0.35, roughness: 0.5 });
+    this.shellMaterial = new THREE.MeshStandardMaterial({ color: 0x4b5560, metalness: 0.45, roughness: 0.4, vertexColors:true });
+    this.trimMaterial = new THREE.MeshStandardMaterial({ color: COLOR, metalness: 0.35, roughness: 0.5, vertexColors:true });
     this.setMap(mapConfig ?? map);
   }
 
@@ -46,15 +48,20 @@ export class ExplosivePropSystem {
       const coreMaterial = new THREE.MeshStandardMaterial({
         color: COLOR, emissive: COLOR, emissiveIntensity: 0.55, metalness: 0.2, roughness: 0.3,
       });
-      const mesh = (size, offset, material) => {
-        const part = new THREE.Mesh(this.geometry, material);
+      const mesh = (size, offset, material, geometry=this.geometry) => {
+        const part = new THREE.Mesh(geometry, material);
         part.scale.set(...size);
         part.position.set(...offset);
         visual.add(part);
       };
-      mesh([0.88, 1.2, 0.88], [0, 0, 0], coreMaterial);
+      mesh([0.84, 1.2, 0.84], [0, 0, 0], coreMaterial,this.coreGeometry);
+      mesh([0.97, .35, .97], [0,0,0], this.shellMaterial);
       for (const y of [-0.68, 0.68]) mesh([1.1, 0.24, 1.1], [0, y, 0], this.shellMaterial);
-      for (const x of [-0.46, 0.46]) mesh([0.13, 1.25, 1.05], [x, 0, 0], this.trimMaterial);
+      for (const x of [-0.46, 0.46]) mesh([0.13, 1.25, .92], [x, 0, 0], this.trimMaterial);
+      for (const z of [-.46,.46]) {
+        mesh([.91,1.12,.10],[0,0,z],this.shellMaterial);
+        mesh([.63,.18,.04],[0,.37,z*1.10],this.trimMaterial);
+      }
       const ringMaterial = new THREE.MeshBasicMaterial({ color: WARNING_COLOR, transparent: true,
         opacity: 0.85, depthWrite: false, toneMapped: false });
       const ring = new THREE.Mesh(this.ringGeometry, ringMaterial);
@@ -190,6 +197,7 @@ export class ExplosivePropSystem {
     if (this.disposed) return;
     this._clear();
     this.geometry.dispose();
+    this.coreGeometry.dispose();
     this.ringGeometry.dispose();
     this.shellMaterial.dispose();
     this.trimMaterial.dispose();

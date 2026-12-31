@@ -542,11 +542,18 @@ export class Arena {
         position: point,
         radius: 3.25,
       });
-      const node = new THREE.Mesh(this.geometries.lowCylinder, this.materials.objective);
+      const node = new THREE.Mesh(this.geometries.lowCylinder, this.materials.structure);
       node.name = `PHASE_NODE_${index}`;
       node.scale.set(0.8, 0.6, 0.8);
       node.position.copy(point);
       this.root.add(node);
+      // A low faceted station with an amber inset; same physical node.
+      const face=new THREE.Mesh(new THREE.CylinderGeometry(.56,.70,.18,8),this.materials.objective);
+      face.name='PHASE_NODE_GLOW';face.position.copy(point);face.position.y+=.21;
+      face.userData.visualOnly=true;face.raycast=()=>{};this.root.add(face);
+      const rim=new THREE.Mesh(new THREE.TorusGeometry(.73,.035,5,24),this.materials.trim);
+      rim.name='PHASE_NODE_TRIM';rim.rotation.x=Math.PI/2;rim.position.copy(point);rim.position.y+=.11;
+      rim.userData.visualOnly=true;rim.raycast=()=>{};this.root.add(rim);
       this._addStaticCylinder(`phase-node-${index}`, 0.8, 0.6, point);
     }
   }

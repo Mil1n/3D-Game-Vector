@@ -52,7 +52,7 @@ export class ArenaHazardSystem {
     this.geometries = {
       disc: new THREE.CylinderGeometry(1, 1, 1, 32, 1, false),
       ring: new THREE.TorusGeometry(1, 0.045, 6, 36),
-      pylon: new THREE.BoxGeometry(1, 1, 1),
+      pylon: new THREE.OctahedronGeometry(0.65, 0),
     };
 
     this._build();

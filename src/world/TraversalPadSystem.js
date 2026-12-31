@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sculptedBox } from '../visuals/modelArt.js';
 
 import { DEFAULT_MAP_ID, resolveMapConfig } from '../configs/mapConfigs.js';
 
@@ -41,7 +42,8 @@ export class TraversalPadSystem {
     this.scene.add(this.group);
 
     this.geometries = {
-      box: new THREE.BoxGeometry(1, 1, 1),
+      box: sculptedBox([1,1,1],{bevel:.41,panel:true}),
+      anchor: new THREE.CylinderGeometry(1,1,1,8),
       cylinder: new THREE.CylinderGeometry(1, 1, 1, 16, 1, false),
       ring: new THREE.TorusGeometry(1, 0.09, 6, 24),
       arrow: new THREE.ConeGeometry(1, 1, 3),
@@ -66,6 +68,8 @@ export class TraversalPadSystem {
       }),
     };
 
+    this.materials.boost.vertexColors=true;
+    this.materials.frame=new THREE.MeshStandardMaterial({color:0x344653,metalness:.48,roughness:.36});
     this._applyPalette();
     this._build();
   }
@@ -102,6 +106,10 @@ export class TraversalPadSystem {
     base.receiveShadow = true;
     visual.add(base);
 
+    const frame = new THREE.Mesh(this.geometries.anchor, this.materials.frame);
+    frame.scale.set(radius*.97,.082,radius*.97);frame.position.y=.045;
+    base.scale.set(radius*.80,.045,radius*.80);base.position.y=.105;
+    visual.add(frame);
     const ring = new THREE.Mesh(this.geometries.ring, this.materials.accent);
     ring.name = 'LAUNCH_RING';
     ring.rotation.x = Math.PI / 2;
@@ -161,6 +169,10 @@ export class TraversalPadSystem {
     base.receiveShadow = true;
     visual.add(base);
 
+    const frame = new THREE.Mesh(this.geometries.box,this.materials.frame);
+    frame.scale.set(width,.095,length);frame.position.y=.045;
+    base.scale.set(width*.85,.045,length*.9);base.position.y=.11;
+    visual.add(frame);
     const arrows = [];
     for (let index = -1; index <= 1; index += 1) {
       const arrow = new THREE.Mesh(this.geometries.arrow, this.materials.accent);

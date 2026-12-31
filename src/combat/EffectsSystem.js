@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
@@ -37,8 +38,17 @@ export class EffectsSystem {
     const multiplier = quality === 'low' ? 0.5 : quality === 'medium' ? 0.75 : 1;
     const tracerGeometry = new THREE.CylinderGeometry(0.012, 0.026, 1, 5, 1, true);
     const particleGeometry = new THREE.IcosahedronGeometry(0.045, 0);
-    const flashGeometry = new THREE.IcosahedronGeometry(0.16, 1);
-    const ringGeometry = new THREE.RingGeometry(0.18, 0.25, 24);
+    const flashParts=[new THREE.IcosahedronGeometry(.15,0), ...[0,1,2].map(axis=>{
+      const g=new THREE.OctahedronGeometry(.28,0);
+      if(axis===0)g.scale(1,.17,.17);
+      if(axis===1)g.scale(.17,1,.17);
+      if(axis===2)g.scale(.17,.17,1);
+      return g;
+    })];
+    const flashGeometry=mergeGeometries(flashParts);flashParts.forEach(g=>g.dispose());
+    const ringParts=[new THREE.RingGeometry(.19,.225,36),new THREE.RingGeometry(.12,.145,36)];
+    for(let i=0;i<8;i++)ringParts.push(new THREE.RingGeometry(.25,.28,4,1,i*Math.PI/4,.24));
+    const ringGeometry=mergeGeometries(ringParts);ringParts.forEach(g=>g.dispose());
 
     this.tracers = makePool(Math.floor(34 * multiplier), () => {
       const mesh = new THREE.Mesh(
