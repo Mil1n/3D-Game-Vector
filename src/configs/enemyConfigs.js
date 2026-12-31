@@ -6,7 +6,7 @@ const deepFreeze = (value) => {
   return value;
 };
 
-export const ENEMY_CONFIGS = deepFreeze({
+const CLASSIC = {
   trooper: {
     id: 'trooper',
     name: 'Контурный стрелок',
@@ -113,6 +113,49 @@ export const ENEMY_CONFIGS = deepFreeze({
     experience: 400,
     color: '#f34c8f',
   },
-});
+};
 
+// Fictional game archetypes share the established rig/animation contracts, while
+// appearance, timing, phase sequence and feedback remain variant-specific.
+const variant=(base,id,fields)=>({...CLASSIC[base],...fields,id,archetype:base,maxHealth:fields.health});
+const elite=(id,fields)=>variant('warden',id,fields);
+export const ENEMY_CONFIGS=deepFreeze({
+  ...CLASSIC,
+  sentinel:variant('trooper','sentinel',{
+    name:'Зеркальный дозор',description:'Бронированный робот с щитом; заметно заряжает одиночный фазовый импульс.',
+    role:'ranged',health:132,shield:65,speed:3.1,preferredRange:15,
+    damage:14,accuracy:.8,spawnCost:3,score:190,experience:28,color:'#56e1d5',
+    rift:{burst:1,windup:.64,rest:1.75,visual:'sentinel'},
+  }),
+  skitter:variant('hunter','skitter',{
+    name:'Искровой скиталец',description:'Лёгкий прыгучий мех; после короткой телеграфируемой атаки отступает.',
+    health:76,shield:0,speed:7.1,acceleration:21,damage:16,spawnCost:3,score:180,
+    radius:.43,experience:30,color:'#f9e454',rift:{windup:.27,rest:.68,visual:'skitter'},
+  }),
+  'night-overseer':elite('night-overseer',{
+    name:'Ночной Архонт',description:'Неоновый страж мегаполиса; меняет ритм сфер и фазовых зон.',
+    health:1050,shield:310,damage:27,spawnCost:19,score:3350,color:'#40e5ff',
+    rift:{visual:'night',pattern:['orbVolley','orbVolley','hazard'],windup:.55,hazardWindup:1.05,rest:1.35,count:[5,6,7],radius:[3.0,3.3,3.7],hazardDuration:3.4,hazardColor:'#409fff'},
+  }),
+  'foundry-titan':elite('foundry-titan',{
+    name:'Литейный Титан',description:'Тяжёлый реакторный хранитель; широкие медленные импульсы и горячие зоны.',
+    health:1260,shield:360,speed:2.9,damage:32,spawnCost:20,score:3800,color:'#ff8a36',
+    rift:{visual:'foundry',pattern:['hazard','orbVolley','hazard'],windup:.88,hazardWindup:1.3,rest:1.9,count:[4,5,6],radius:[3.8,4.2,4.6],hazardDuration:4.1,hazardColor:'#ffb13c'},
+  }),
+  'frost-archon':elite('frost-archon',{
+    name:'Криоархонт',description:'Кристаллический хранитель; дольше удерживает ледяные поля и телеграфирует их холодным светом.',
+    health:1120,shield:390,damage:24,spawnCost:19,score:3500,color:'#9af6ff',
+    rift:{visual:'frost',pattern:['orbVolley','hazard','hazard'],windup:.7,hazardWindup:1.4,rest:1.6,count:[5,5,7],radius:[3.5,3.8,4.1],hazardDuration:5.0,hazardColor:'#8ae5ff'},
+  }),
+  'orbital-leviathan':elite('orbital-leviathan',{
+    name:'Орбитальный Левиафан',description:'Кольцевой фазовый мех; частые узкие импульсы и пульсирующие гравитационные поля.',
+    health:1170,shield:300,speed:3.85,damage:28,spawnCost:20,score:3750,color:'#b9a2ff',
+    rift:{visual:'orbital',pattern:['orbVolley','hazard','orbVolley','orbVolley'],windup:.45,hazardWindup:.88,rest:1.12,count:[6,7,8],radius:[2.8,3.2,3.5],hazardDuration:3.1,hazardColor:'#bb8bff'},
+  }),
+});
+export const BOSS_FOR_MAP=deepFreeze({
+  'night-district':'night-overseer','iron-foundry':'foundry-titan','frost-station':'frost-archon','orbital-rift':'orbital-leviathan',
+});
+export const enemyArchetype=type=>ENEMY_CONFIGS[type]?.archetype ?? type;
+export const isEliteEnemy=type=>enemyArchetype(type)==='warden';
 export default ENEMY_CONFIGS;

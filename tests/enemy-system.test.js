@@ -662,3 +662,63 @@ test('enemy raycast resolves nested visual intersections to their registered hit
   assert.equal(hit.enemy, enemy);
   assert.equal(hit.zone, 'body');
 });
+
+test('RIFTWORLDS robots inherit rig contracts while unique art and boss sequences distinguish them', (t) => {
+  const {system} = createEnemies({arena:createSurfaceArena()});
+  t.after(() => system.dispose());
+  const ids=['sentinel','skitter','night-overseer','foundry-titan','frost-archon','orbital-leviathan'];
+  const colors=new Set(), shapes=new Set();
+  for(const id of ids) {
+    const enemy=system.spawn(id,new THREE.Vector3(0,1,0));
+    const {visualParts:p,glowMaterial}=enemy.root.userData;
+    colors.add(glowMaterial.color.getHex());
+    shapes.add(p.visualRoot.scale.toArray().join(','));
+    assert.equal(enemy.maxHealth,ENEMY_CONFIGS[id].health);
+    updateEnemyVisual(enemy,.1);
+    assert.ok(enemy.hitMeshes.every(mesh=>mesh.userData.hitZone));
+    if(enemy.config.role==='elite'){
+      assert.ok(p.orbAnchor);
+      assert.equal(system.eliteAlive,true);
+      enemy.attackCooldown=0;
+      system.thinkWarden(enemy,10,true);
+      assert.equal(enemy.pendingAttack.kind,enemy.config.rift.pattern[0]);
+      enemy.pendingAttack=null;enemy.attackCooldown=0;
+      system.thinkWarden(enemy,10,true);
+      assert.equal(enemy.pendingAttack.kind,enemy.config.rift.pattern[1]);
+      enemy.elitePhase=2;
+      const before=system.projectiles.items.filter(x=>x.active).length;
+      system.executeOrbVolley(enemy);
+      assert.equal(system.projectiles.items.filter(x=>x.active).length-before,enemy.config.rift.count[1]);
+      system.executeHazard(enemy);
+      const h=system.hazards.items.filter(x=>x.active).at(-1);
+      assert.equal(h.radius,enemy.config.rift.radius[1]);
+      assert.ok(h.verticalBound);
+    }
+    system.kill(enemy);
+    assert.equal(system.eliteAlive,false);
+  }
+  assert.equal(colors.size,6);assert.equal(shapes.size,6);
+});
+
+test('RIFT boss fields are scoped to their supporting deck and kill events report elite and wall-running', (t)=>{
+  const {system,player}=createEnemies({arena:createSurfaceArena({heightAt:()=>4})});
+  t.after(()=>system.dispose());
+  player.position.set(0,5,12);player.isWallRunning=true;
+  const events=[];
+  system.eventBus={emit:(type,payload)=>events.push({type,payload})};
+  const boss=system.spawn('frost-archon',new THREE.Vector3(0,5,0));
+  system.executeHazard(boss);
+  const h=system.hazards.items.find(x=>x.active);
+  assert.equal(h.mesh.position.y,4.055);
+  assert.equal(h.verticalBound,true);
+  let damage=0;player.damage=(amount)=>damage+=amount;
+  h.telegraph=0;
+  player.position.y=10;
+  system.updateHazards(.1);
+  assert.equal(damage,0);
+  player.position.y=5;
+  system.updateHazards(.1);
+  assert.ok(damage>0);
+  system.kill(boss);
+  assert.ok(events.some(e=>e.type==='enemy:killed'&&e.payload.elite&&e.payload.wallRunning&&e.payload.type==='frost-archon'));
+});

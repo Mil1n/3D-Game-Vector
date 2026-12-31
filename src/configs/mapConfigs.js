@@ -1,3 +1,4 @@
+import { RIFT_MAPS } from './riftMaps.js';
 const deepFreeze = (value) => {
   Object.freeze(value);
   for (const child of Object.values(value)) {
@@ -484,12 +485,14 @@ export const MAP_CONFIGS = deepFreeze({
   [NULL_LATTICE.id]: NULL_LATTICE,
   [ZENITH_FORGE.id]: ZENITH_FORGE,
   [FRACTURE_YARD.id]: FRACTURE_YARD,
+  ...Object.fromEntries(RIFT_MAPS.map(map=>[map.id,map])),
 });
 
 export const MAP_ORDER = deepFreeze([
   NULL_LATTICE.id,
   ZENITH_FORGE.id,
   FRACTURE_YARD.id,
+  ...RIFT_MAPS.map(map=>map.id),
 ]);
 
 export const MAP_ALIASES = deepFreeze({

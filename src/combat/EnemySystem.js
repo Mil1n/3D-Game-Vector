@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { pickupArt } from '../visuals/modelArt.js';
-import { ENEMY_CONFIGS } from '../configs/enemyConfigs.js';
+import { ENEMY_CONFIGS, enemyArchetype, isEliteEnemy } from '../configs/enemyConfigs.js';
 import {
   disposeEnemyVisual,
   ENEMY_GROUND_OFFSET,
@@ -236,7 +236,7 @@ export class EnemySystem {
     const visual = makeEnemyVisual(type, config);
     const id = `enemy-${++this.sequence}`;
     const difficultyHealth = this.difficulty === 'hard' ? 1.08 : 1;
-    const maxHealth = (config.health ?? (type === 'warden' ? 650 : type === 'hunter' ? 90 : 120)) * difficultyHealth * (options.healthScale ?? 1);
+    const maxHealth = (config.health ?? (isEliteEnemy(type) ? 650 : enemyArchetype(type) === 'hunter' ? 90 : 120)) * difficultyHealth * (options.healthScale ?? 1);
     const enemy = {
       id,
       type,
@@ -268,6 +268,7 @@ export class EnemySystem {
       flankSign: this.random() < 0.5 ? -1 : 1,
       hasAttackToken: false,
       elitePhase: 1,
+      attackSequence: 0,
       visualTime: 0,
       visualRecovery: null,
       hitReaction: {
@@ -299,8 +300,8 @@ export class EnemySystem {
     this.byId.set(id, enemy);
     this.group.add(visual.root);
     const actualSpawn = visual.root.position.clone();
-    this.audio?.playEffect?.('spawn', { position: actualSpawn, pitch: type === 'warden' ? 0.55 : 0.9 + this.random() * 0.2 });
-    this.eventBus?.emit?.('enemy:spawned', { id, type, position: actualSpawn, elite: type === 'warden' });
+    this.audio?.playEffect?.('spawn', { position: actualSpawn, pitch: isEliteEnemy(type) ? 0.55 : 0.9 + this.random() * 0.2 });
+    this.eventBus?.emit?.('enemy:spawned', { id, type, position: actualSpawn, elite: isEliteEnemy(type) });
     return enemy;
   }
 
@@ -352,11 +353,11 @@ export class EnemySystem {
 
   think(enemy) {
     this.tempPlayer.copy(this.player.position);
-    const eye = this.tempFrom.copy(enemy.root.position).add(new THREE.Vector3(0, enemy.type === 'warden' ? 2.2 : 1.5, 0));
+    const eye = this.tempFrom.copy(enemy.root.position).add(new THREE.Vector3(0, isEliteEnemy(enemy.type) ? 2.2 : 1.5, 0));
     const toPlayer = this.tempDirection.subVectors(this.tempPlayer, eye);
     const distance = toPlayer.length();
     const perception = enemy.config.perception ?? {};
-    const sightDistance = perception.distance ?? (enemy.type === 'hunter' ? 24 : 32);
+    const sightDistance = perception.distance ?? (enemyArchetype(enemy.type) === 'hunter' ? 24 : 32);
     const fovCos = Math.cos(((perception.fov ?? 115) * Math.PI / 180) * 0.5);
     const facing = enemy.forward.dot(toPlayer.clone().setY(0).normalize());
     const lineOfSight = distance <= sightDistance
@@ -377,8 +378,8 @@ export class EnemySystem {
       enemy.searchRemaining = perception.searchTime ?? 4;
     }
 
-    if (enemy.type === 'hunter') this.thinkHunter(enemy, distance, lineOfSight);
-    else if (enemy.type === 'warden') this.thinkWarden(enemy, distance, lineOfSight);
+    if (enemyArchetype(enemy.type) === 'hunter') this.thinkHunter(enemy, distance, lineOfSight);
+    else if (isEliteEnemy(enemy.type)) this.thinkWarden(enemy, distance, lineOfSight);
     else this.thinkTrooper(enemy, distance, lineOfSight);
 
     if (enemy.state === 'investigate') {
@@ -421,13 +422,21 @@ export class EnemySystem {
         enemy.target.copy(enemy.root.position);
       }
       if (enemy.hasAttackToken && enemy.attackCooldown <= 0 && enemy.pendingAttack == null) {
-        this.beginAttack(enemy, 'burst', this.difficulty === 'hard' ? 0.22 : 0.32);
+        this.beginAttack(enemy, 'burst', enemy.config.rift?.windup ?? (this.difficulty === 'hard' ? 0.22 : 0.32));
       }
     }
   }
 
   thinkHunter(enemy, distance, visible) {
     if (!visible && enemy.lastSeenAge > 3) return;
+    // Skitter's fantasy retreat animation forms a short readable recovery
+    // window; the classic hunter keeps its original movement.
+    if (enemy.type === 'skitter' && enemy.visualRecovery?.kind === 'melee' && enemy.attackCooldown > .4 && enemy.attackCooldown < .68) {
+      this.setState(enemy,'retreat');
+      const away=enemy.root.position.clone().sub(this.player.position).setY(0).normalize();
+      enemy.target.copy(this.navigate(enemy,enemy.root.position.clone().addScaledVector(away,2.4),'hunter'));
+      return;
+    }
     if (distance > 2.15) {
       this.setState(enemy, distance < 7 ? 'flank' : 'combat');
       const target = this.player.position.clone();
@@ -438,7 +447,7 @@ export class EnemySystem {
       enemy.target.copy(this.navigate(enemy, target, 'hunter'));
     } else {
       enemy.target.copy(enemy.root.position);
-      if (enemy.hasAttackToken && enemy.attackCooldown <= 0 && enemy.pendingAttack == null) this.beginAttack(enemy, 'melee', 0.38);
+      if (enemy.hasAttackToken && enemy.attackCooldown <= 0 && enemy.pendingAttack == null) this.beginAttack(enemy, 'melee', enemy.config.rift?.windup ?? 0.38);
     }
   }
 
@@ -450,7 +459,7 @@ export class EnemySystem {
       enemy.shield = Math.min(enemy.maxShield * 0.55, enemy.shield + enemy.maxShield * 0.38);
       this.updateShieldVisual(enemy);
       this.effects.spawnShiftPulse(enemy.root.position, 9);
-      this.eventBus?.emit?.('enemy:elite-phase', { phase: nextPhase, health: enemy.health, maxHealth: enemy.maxHealth });
+      this.eventBus?.emit?.('enemy:elite-phase', { phase: nextPhase, health: enemy.health, maxHealth: enemy.maxHealth, id: enemy.id, type: enemy.type, name: enemy.config.name });
     }
     if (!visible && enemy.lastSeenAge > 4) {
       enemy.target.copy(this.navigate(enemy, this.player.position, 'hunt'));
@@ -460,8 +469,9 @@ export class EnemySystem {
     else if (distance < 5) enemy.target.copy(enemy.root.position).add(enemy.root.position.clone().sub(this.player.position).normalize().multiplyScalar(5));
     else enemy.target.copy(enemy.root.position);
     if (enemy.attackCooldown <= 0 && enemy.pendingAttack == null) {
-      const attack = enemy.elitePhase >= 2 && this.random() < 0.5 ? 'hazard' : 'orbVolley';
-      this.beginAttack(enemy, attack, attack === 'hazard' ? 1.1 : 0.55);
+      const profile=enemy.config.rift;
+      const attack = profile?.pattern ? profile.pattern[enemy.attackSequence++ % profile.pattern.length] : enemy.elitePhase >= 2 && this.random() < 0.5 ? 'hazard' : 'orbVolley';
+      this.beginAttack(enemy, attack, attack === 'hazard' ? (profile?.hazardWindup ?? 1.1) : (profile?.windup ?? 0.55));
       if (attack === 'hazard') this.eventBus?.emit?.('enemy:warden-block', { position: this.player.position.clone(), duration: 5 });
     }
   }
@@ -646,7 +656,7 @@ export class EnemySystem {
       return;
     }
     direction.normalize();
-    const baseSpeed = enemy.config.speed ?? (enemy.type === 'hunter' ? 7.4 : enemy.type === 'warden' ? 3.4 : 4.2);
+    const baseSpeed = enemy.config.speed ?? (enemyArchetype(enemy.type) === 'hunter' ? 7.4 : isEliteEnemy(enemy.type) ? 3.4 : 4.2);
     const stateMultiplier = enemy.state === 'retreat' ? 1.12 : enemy.state === 'flank' ? 1.15 : 1;
     const radius = Math.max(0.2, enemy.config.radius ?? 0.45);
     const lookAhead = Math.max(1.05, radius + OBSTACLE_PADDING + baseSpeed * dt * 2.2);
@@ -724,47 +734,56 @@ export class EnemySystem {
       this.player.damage?.(enemy.config.damage ?? 18, { source: enemy.type, position: enemy.root.position, cause: 'Клинки охотника' });
       this.eventBus?.emit?.('combat:player-hit', { damage: enemy.config.damage ?? 18, source: enemy.root.position.clone(), cause: 'Клинки охотника' });
     }
-    enemy.attackCooldown = this.difficulty === 'hard' ? 0.85 : 1.15;
+    enemy.attackCooldown = enemy.config.rift?.rest ?? (this.difficulty === 'hard' ? 0.85 : 1.15);
   }
 
   executeBurst(enemy) {
     const origin = getEnemyAnchorPosition(enemy, 'muzzle', 1.35);
     const target = this.player.position.clone().add(new THREE.Vector3(0, 1, 0));
     const accuracy = (enemy.config.accuracy ?? 0.78) * (this.difficulty === 'easy' ? 0.72 : this.difficulty === 'hard' ? 1.08 : 1);
-    for (let shot = 0; shot < 3; shot += 1) {
+    for (let shot = 0; shot < (enemy.config.rift?.burst ?? 3); shot += 1) {
       const direction = target.clone().sub(origin).normalize();
       direction.x += (this.random() - 0.5) * (1 - accuracy) * 0.24;
       direction.y += (this.random() - 0.5) * (1 - accuracy) * 0.18;
       direction.z += (this.random() - 0.5) * (1 - accuracy) * 0.24;
-      this.spawnProjectile(origin, direction.normalize(), 19 + shot * 1.2, enemy.config.damage ?? 8, 0xffa43a, 0.16);
+      this.spawnProjectile(origin, direction.normalize(), 19 + shot * 1.2, enemy.config.damage ?? 8, enemy.config.rift ? enemy.config.color : 0xffa43a, 0.16);
     }
-    enemy.attackCooldown = this.difficulty === 'hard' ? 1.15 : 1.65;
+    enemy.attackCooldown = enemy.config.rift?.rest ?? (this.difficulty === 'hard' ? 1.15 : 1.65);
   }
 
   executeOrbVolley(enemy) {
     const origin = getEnemyAnchorPosition(enemy, 'orbAnchor', 1.65);
     const base = this.player.position.clone().add(new THREE.Vector3(0, 0.9, 0)).sub(origin).normalize();
-    const count = enemy.elitePhase >= 3 ? 7 : 5;
+    const count = enemy.config.rift?.count?.[enemy.elitePhase-1] ?? (enemy.elitePhase >= 3 ? 7 : 5);
     for (let index = 0; index < count; index += 1) {
       const angle = (index - (count - 1) / 2) * 0.075;
       const direction = base.clone().applyAxisAngle(UP, angle);
-      this.spawnProjectile(origin, direction, enemy.elitePhase >= 3 ? 13 : 10.5, enemy.config.damage ?? 13, 0xb56cff, 0.25);
+      this.spawnProjectile(origin, direction, enemy.elitePhase >= 3 ? 13 : 10.5, enemy.config.damage ?? 13, enemy.config.rift ? enemy.config.color : 0xb56cff, 0.25);
     }
-    enemy.attackCooldown = enemy.elitePhase >= 3 ? 1.05 : 1.55;
+    enemy.attackCooldown = enemy.config.rift?.rest ?? (enemy.elitePhase >= 3 ? 1.05 : 1.55);
   }
 
   executeHazard(enemy) {
     const target = this.player.position.clone().add(this.player.velocity?.clone?.().multiplyScalar(0.45) ?? new THREE.Vector3());
+    const profile=enemy.config.rift;
+    const surface=profile ? this.arena?.getSurfaceHeight?.(target,{currentY:target.y-1,above:1.6,below:8}) : null;
+    // On new multilevel maps avoid an invisible field over unsupported voids.
+    if(profile && this.arena?.getSurfaceHeight && !Number.isFinite(surface)){
+      enemy.attackCooldown=profile.rest+.7;
+      return;
+    }
     const hazard = this.hazards.next();
-    hazard.mesh.position.set(target.x, 0.055, target.z);
-    hazard.radius = enemy.elitePhase >= 3 ? 3.8 : 3.1;
+    hazard.mesh.position.set(target.x, Number.isFinite(surface) ? surface+.055 : .055, target.z);
+    hazard.verticalBound=Boolean(profile);
+    hazard.color=profile?.hazardColor ?? 0xb56cff;
+    hazard.radius = profile?.radius?.[enemy.elitePhase-1] ?? (enemy.elitePhase >= 3 ? 3.8 : 3.1);
     hazard.mesh.scale.setScalar(hazard.radius);
-    hazard.mesh.material.color.set(0xb56cff);
+    hazard.mesh.material.color.set(hazard.color);
     hazard.telegraph = 1.25;
-    hazard.duration = 4.2;
+    hazard.duration = profile?.hazardDuration ?? 4.2;
     hazard.tick = 0;
     hazard.damage = enemy.config.hazardDamage ?? 13;
-    enemy.attackCooldown = 2.4;
+    enemy.attackCooldown = profile ? profile.rest+.7 : 2.4;
   }
 
   spawnProjectile(origin, direction, speed, damage, color, radius) {
@@ -832,9 +851,9 @@ export class EnemySystem {
         hazard.telegraph -= dt;
         hazard.mesh.material.opacity = 0.18 + Math.sin(hazard.telegraph * 18) * 0.12;
         if (hazard.telegraph <= 0) {
-          hazard.mesh.material.color.set(0xff446f);
+          hazard.mesh.material.color.set(hazard.verticalBound ? hazard.color : 0xff446f);
           hazard.mesh.material.opacity = 0.55;
-          this.effects.spawnExplosion(hazard.mesh.position, hazard.radius, 0xb56cff);
+          this.effects.spawnExplosion?.(hazard.mesh.position, hazard.radius, hazard.color ?? 0xb56cff);
         }
         continue;
       }
@@ -843,7 +862,7 @@ export class EnemySystem {
       hazard.mesh.material.opacity = 0.32 + Math.sin(hazard.duration * 9) * 0.11;
       const dx = this.player.position.x - hazard.mesh.position.x;
       const dz = this.player.position.z - hazard.mesh.position.z;
-      if (dx * dx + dz * dz <= hazard.radius * hazard.radius && hazard.tick <= 0) {
+      if ((!hazard.verticalBound || Math.abs(this.player.position.y-hazard.mesh.position.y)<2.8) && dx * dx + dz * dz <= hazard.radius * hazard.radius && hazard.tick <= 0) {
         hazard.tick = 0.72;
         this.player.damage?.(hazard.damage, { source: 'wardenHazard', position: hazard.mesh.position, cause: 'Фазовый разлом' });
         this.eventBus?.emit?.('combat:player-hit', { damage: hazard.damage, source: hazard.mesh.position.clone(), cause: 'Фазовый разлом' });
@@ -899,10 +918,10 @@ export class EnemySystem {
 
   assignAttackTokens() {
     const candidates = this.enemies
-      .filter((enemy) => !enemy.dead && enemy.type !== 'warden' && ['combat', 'flank', 'takeCover'].includes(enemy.state))
+      .filter((enemy) => !enemy.dead && !isEliteEnemy(enemy.type) && ['combat', 'flank', 'takeCover'].includes(enemy.state))
       .sort((a, b) => a.root.position.distanceToSquared(this.player.position) - b.root.position.distanceToSquared(this.player.position));
     candidates.forEach((enemy, index) => { enemy.hasAttackToken = index < this.maxAttackers; });
-    for (const enemy of this.enemies) if (enemy.type === 'warden' && !enemy.dead) enemy.hasAttackToken = true;
+    for (const enemy of this.enemies) if (isEliteEnemy(enemy.type) && !enemy.dead) enemy.hasAttackToken = true;
   }
 
   setState(enemy, state) {
@@ -972,7 +991,7 @@ export class EnemySystem {
     const damageRatio = THREE.MathUtils.clamp(Number(amount) / Math.max(1, staggerThreshold), 0, 1);
     const zone = context.zone === 'head' ? 'head' : context.zone === 'limb' ? 'limb' : 'body';
     const zoneScale = zone === 'head' ? 1.22 : zone === 'limb' ? 0.76 : 1;
-    const massScale = enemy.type === 'warden' ? 0.5 : enemy.type === 'hunter' ? 0.86 : 1;
+    const massScale = isEliteEnemy(enemy.type) ? 0.5 : enemyArchetype(enemy.type) === 'hunter' ? 0.86 : 1;
     const shieldScale = shieldOnly ? 0.28 : 1;
     const lethalScale = killed ? 1.18 : 1;
     const impulse = THREE.MathUtils.clamp(
@@ -1059,20 +1078,21 @@ export class EnemySystem {
       if (index >= 0) this.hitMeshes.splice(index, 1);
     }
     const position = enemy.root.position.clone().add(new THREE.Vector3(0, 1, 0));
-    this.effects.spawnEnemyDeath(position, enemy.config.color ?? ENEMY_COLORS[enemy.type], enemy.type === 'warden' ? 1.8 : 1);
-    this.audio?.playEffect?.('enemyDeath', { position, pitch: enemy.type === 'warden' ? 0.48 : 0.85 + this.random() * 0.3 });
-    this.spawnPickup(enemy.root.position, enemy.type === 'warden');
+    this.effects.spawnEnemyDeath(position, enemy.config.color ?? ENEMY_COLORS[enemy.type], isEliteEnemy(enemy.type) ? 1.8 : 1);
+    this.audio?.playEffect?.('enemyDeath', { position, pitch: isEliteEnemy(enemy.type) ? 0.48 : 0.85 + this.random() * 0.3 });
+    this.spawnPickup(enemy.root.position, isEliteEnemy(enemy.type));
     this.eventBus?.emit?.('enemy:killed', {
       id: enemy.id,
       type: enemy.type,
-      elite: enemy.type === 'warden',
+      elite: isEliteEnemy(enemy.type),
       headshot: context.zone === 'head',
       airborne: this.player?.grounded === false,
       sliding: this.player?.isSliding === true,
+      wallRunning: this.player?.isWallRunning === true || this.player?.wallRunning === true || this.player?.getParkourState?.()?.wallRunning === true,
       explosive: String(context.weapon ?? '').includes('blast') || String(context.weapon ?? '').includes('explosion'),
       weapon: context.weapon,
       position: enemy.root.position.clone(),
-      score: enemy.config.score ?? (enemy.type === 'warden' ? 2500 : enemy.type === 'hunter' ? 250 : 180),
+      score: enemy.config.score ?? (isEliteEnemy(enemy.type) ? 2500 : enemyArchetype(enemy.type) === 'hunter' ? 250 : 180),
     });
   }
 
@@ -1114,7 +1134,7 @@ export class EnemySystem {
   }
 
   get eliteAlive() {
-    return this.enemies.some((enemy) => !enemy.dead && enemy.type === 'warden');
+    return this.enemies.some((enemy) => !enemy.dead && isEliteEnemy(enemy.type));
   }
 
   getNearestAIState() {

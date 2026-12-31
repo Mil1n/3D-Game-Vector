@@ -12,6 +12,11 @@ const THEMES = {
   'null-grid': { trim: 0x8be4e6, stripe: 0x547382, dark: 0x283e51, light: 0x7793a9, skyline: 0x26374d, distantGlow: 0x4ab4c0, print: 0xbaf5fb, zenith: 0x09162d, haze: 0x21445d, variant: 0 },
   'sky-foundry': { trim: 0xffc478, stripe: 0xa58460, dark: 0x49392c, light: 0xa3937a, skyline: 0x504137, distantGlow: 0xcb8247, print: 0xffddb4, zenith: 0x2a2330, haze: 0x5c4235, variant: 1 },
   'sunken-relay': { trim: 0x80e6c6, stripe: 0x557c74, dark: 0x263d3d, light: 0x8b9b91, skyline: 0x284648, distantGlow: 0x69b7a3, print: 0xc3e6db, zenith: 0x0a272c, haze: 0x294e53, variant: 2 },
+  'night-district': { trim: 0xe180fb, stripe: 0x435f83, dark: 0x151d35, light: 0x627dba, skyline: 0x24243e, distantGlow: 0x9b57d7, print: 0xf3b5ff, zenith: 0x100b27, haze: 0x512855, horizon: 0x342454, variant: 3 },
+  'iron-foundry': { trim: 0xff9f58, stripe: 0x786052, dark: 0x382921, light: 0xaea39a, skyline: 0x453123, distantGlow: 0xdc6224, print: 0xffd5aa, zenith: 0x30202a, haze: 0x9f4d36, horizon: 0x6a392a, variant: 4 },
+  'frost-station': { trim: 0xb9f9ff, stripe: 0x7896b3, dark: 0x314962, light: 0xc3e0ee, skyline: 0x596f8c, distantGlow: 0x7ae1db, print: 0xd3fcff, zenith: 0x0d253f, haze: 0x476a88, horizon: 0x8097b5, variant: 5 },
+  'orbital-rift': { trim: 0xe5bcff, stripe: 0x5c6e96, dark: 0x252f47, light: 0x8e9dc0, skyline: 0x1e2943, distantGlow: 0x9c6bfd, print: 0xf4deff, zenith: 0x080a21, haze: 0x2d1f58, horizon: 0x151d3d, variant: 6 },
+
 };
 
 const selectQuality = (value) => ['low', 'medium', 'high'].includes(value) ? value : 'medium';
@@ -47,6 +52,16 @@ function textureFor(theme) {
         if(y%32===1)tone=248;
         if(x%64<2)tone-=53;
         if(bolt)tone=95;
+      } else if (theme.variant >= 3) {
+        const seam = theme.variant === 3 ? (x%32===0 || y%64===0)
+          : theme.variant === 4 ? (y%16===0 || x%64===0)
+          : theme.variant === 5 ? (edge===0) : (x%32===0 || y%32===0);
+        if (theme.variant===3) tone-=hash((x>>2)+31*(y>>2))%18;
+        if (theme.variant===4) tone-=hash(y+482)%31+(x%12===0?38:0);
+        if (theme.variant===5) tone = 239 - hash((x>>3)+23*(y>>3))%25 + n/3;
+        if (theme.variant===6) tone-= (x+y)%8===0 ? 14 : 0;
+        if(seam)tone=111;
+        else if(bolt)tone=100;
       } else {
         // Salt-worn relay panels and individual enamel scuffs.
         tone-=hash((x>>3)+((y>>3)*29))%37;
@@ -92,6 +107,32 @@ function reactorFinish(theme) {
   }
   const make=(data,name)=>{const tex=new THREE.DataTexture(data,size,size);tex.name=name;tex.wrapS=THREE.RepeatWrapping;tex.generateMipmaps=true;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;return tex;};
   return { map:make(albedo,'REACTOR_PANEL_FINISH'),emissiveMap:make(lights,'REACTOR_CHANNELS') };
+}
+
+function mountainGeometry() {
+  const count=10,rings=[];
+  for(let row=0;row<3;row++){
+    const ring=[];
+    for(let i=0;i<count;i++){
+      const angle=i/count*TAU;
+      const r=[1,.72,.34][row]*(.88+(hash(i+row*79)%24)/100);
+      const y=[-.5,-.05,.26][row]+(row?((hash(i+row*61)%17)-8)*.009:0);
+      ring.push([Math.cos(angle)*r+(row*.055),y,Math.sin(angle)*r-row*.07]);
+    }
+    rings.push(ring);
+  }
+  const pos=[],add=(a,b,c)=>pos.push(...a,...b,...c);
+  for(let j=0;j<count;j++){
+    const k=(j+1)%count;
+    add([0,-.5,0],rings[0][j],rings[0][k]);
+    for(let r=0;r<2;r++){
+      add(rings[r][j],rings[r+1][j],rings[r+1][k]);
+      add(rings[r][j],rings[r+1][k],rings[r][k]);
+    }
+    add(rings[2][j],[.19,.5,-.14],rings[2][k]);
+  }
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.computeVertexNormals();g.computeBoundingSphere();return g;
 }
 
 function standard(color, roughness = 0.82) {
@@ -202,6 +243,8 @@ export class ArenaScenery {
       const group = new THREE.Group(); group.name = 'SCENERY_' + tier.toUpperCase(); this.root.add(group); return [tier, group];
     }));
     this.geometries = { box: new THREE.BoxGeometry(1,1,1), plane: new THREE.PlaneGeometry(1,1), cylinder: new THREE.CylinderGeometry(1,1,1,8) };
+    if(theme.variant===5)this.geometries.peak=mountainGeometry();
+    if(theme.variant===6)this.geometries.orbit=new THREE.TorusGeometry(1,.018,5,40);
     this.materials = {
       dark: standard(theme.dark), light: standard(theme.light), stripe: standard(theme.stripe),
       trim: new THREE.MeshBasicMaterial({ color: theme.trim, toneMapped: true }),
@@ -228,7 +271,7 @@ export class ArenaScenery {
     this._routes();
     this._walls();
     this._architecture();
-    this._skyline();
+    if(theme.variant>=3) { this._riftDeckMarks(); this._riftSkyline(); } else this._skyline();
     this._spireDetails();
     this._assemble();
     this._atmosphere();
@@ -315,15 +358,25 @@ export class ArenaScenery {
       const walls = this.config.geometryBoxes.filter((b)=>b.role==='boundary');
       const names = { NORTH_WALL:'04 GANTRY', SOUTH_WALL:'02 BREACH', WEST_WALL:'03 STACKS', EAST_WALL:'01 DEPOT' };
       const rotation = { NORTH_WALL:0,SOUTH_WALL:Math.PI,WEST_WALL:Math.PI/2,EAST_WALL:-Math.PI/2 };
+      let signCursor=0;
       for (const wall of walls) {
         const length = Math.max(wall.size[0],wall.size[2]);
         const depth = Math.min(wall.size[0],wall.size[2]);
-        const count = Math.ceil(length/9.3), width=length/count;
-        const frame = { position:wall.position,angle:rotation[wall.name] ?? 0 };
+        const count = Math.ceil(length/(this.theme.variant>=3?13:9.3)), width=length/count;
+        const rift=this.theme.variant>=3;
+        const inward=wall.size[0]>wall.size[2] ? (wall.position[2]>0?Math.PI:0) : (wall.position[0]>0?-Math.PI/2:Math.PI/2);
+        const frame = { position:wall.position,angle:rift?inward:rotation[wall.name] ?? 0 };
         for (let i=0;i<count;i++) {
           const part = { position:framePoint(frame,[(i+0.5)*width-length/2,0,0]),angle:frame.angle };
           this._wallPanel(part,width,wall.size[1],depth,i);
-          if (i===Math.floor(count/2)) this._sign(part,names[wall.name] || 'RELAY',width*0.82,1.15,depth/2+0.045,wall.size[1]*0.22);
+          if(rift){
+            const signCount=Math.floor(sectors.names.length/walls.length)+(walls.indexOf(wall)<sectors.names.length%walls.length?1:0);
+            for(let j=0;j<signCount;j++){
+              if(i!==Math.floor((j+.5)*count/signCount))continue;
+              const name=sectors.names[signCursor++];
+              if(name)this._sign(part,`${String(signCursor).padStart(2,'0')} ${name}`,width*.82,1.15,depth/2+.045,wall.size[1]*.22);
+            }
+          }else if (i===Math.floor(count/2)) this._sign(part,names[wall.name] || 'RELAY',width*0.82,1.15,depth/2+0.045,wall.size[1]*0.22);
         }
       }
     }
@@ -393,6 +446,7 @@ export class ArenaScenery {
     }
     for (const box of geometryBoxes) {
       if (box.role==='boundary' || box.role==='surface' || box.rotation || box.rotationY) continue;
+      if(this.theme.variant>=3 && (box.size[1]<1.4 || Math.max(box.size[0],box.size[2])<1.2))continue;
       const [x,y,z]=box.size;
       const base = { position:box.position,angle:0 };
       // Cargo/industrial facades have vertical ribs and recessed panels on
@@ -404,12 +458,122 @@ export class ArenaScenery {
         this._onFrame('base','dark',frame,[0,0,face],[width*0.92,y*0.72,0.012]);
         this._onFrame('base','light',frame,[0,y*0.38,face+0.012],[width*0.93,0.11,0.01]);
         this._onFrame('base','stripe',frame,[0,-y*0.38,face+0.009],[width*0.93,0.11,0.01]);
-        const ribs=Math.min(20,Math.max(2,Math.floor(width/0.75)));
+        const ribs=Math.min(this.theme.variant>=3?4:20,Math.max(2,Math.floor(width/0.75)));
         for (let j=0;j<ribs;j++) this._onFrame('detail','stripe',frame,[((j+0.5)/ribs-0.5)*width*0.86,0,face+0.014],[0.075,y*0.68,0.008]);
         if (width>=4) this._onFrame('base','trim',frame,[0,y*0.31,face+0.019],[width*0.27,0.065,0.007]);
+        if(this.theme.variant>=3 && width>=4 && y>=2.6){
+          const mode=this.theme.variant;
+          if(mode===3 && y>3.5) {
+            // Lighted windows on tall structures, flush to the wall face.
+            for(let row=0;row<Math.min(4,Math.floor(y/1.6));row++){
+              this._onFrame('detail','stripe',frame,[0,y*(.20-row*.14),face+.020],[width*.64,.22,.009]);
+              this._onFrame('detail','light',frame,[-width*.19,y*(.20-row*.14),face+.024],[width*.17,.14,.009]);
+            }
+          } else if(mode===4){
+            for(let row=0;row<3;row++)this._onFrame('detail','dark',frame,[0,y*(.19-row*.16),face+.02],[width*.60,.085,.009]);
+          } else if(mode===5){
+            this._onFrame('detail','stripe',frame,[0,y*.11,face+.019],[width*.63,y*.25,.009]);
+            this._onFrame('detail','light',frame,[0,y*.22,face+.022],[width*.63,.065,.009]);
+          } else if(mode===6){
+            for(const sign of [-1,1])this._onFrame('detail','light',frame,[sign*width*.26,0,face+.02],[width*.36,y*.31,.009]);
+          }
+        }
         if (this.theme.variant===1 && width>=6) for(let j=0;j<5;j++) this._onFrame('high','light',frame,[0,-y*0.22+j*y*0.1,face+0.024],[width*0.6,0.095,0.008]);
       }
     }
+  }
+
+  _riftDeckMarks() {
+    // All markings are flush with actual walkable roof decks. Thin planes
+    // use existing material batches and carry no collision or navigation.
+    for(const box of this.config.geometryBoxes){
+      if(box.role!=='surface'||box.rotation||box.rotationY||box.size[1]>1.05)continue;
+      const [x,y,z]=box.position,[w,h,d]=box.size,level=y+h/2+SURFACE_LIFT+.002;
+      const paint=(tier,material,dx,dz,sx,sz,ry=0)=>
+        this._piece(tier,material,[x+dx,level,z+dz],[sx,.008,sz],[0,ry,0]);
+      for(const side of [-1,1]){
+        paint('base','stripe',side*(w*.44),0,.12,d*.94);
+        paint('base','trim',side*(w*.46),0,.045,d*.91);
+        for(let i=0;i<5;i++){
+          const dz=(i-2)*d*.17;
+          paint('detail','light',side*w*.40,dz,.37,.45);
+        }
+      }
+      // A deck has a clear central route; markings are stylistic, never an
+      // active hazard cue. Each world gets a recognisable motif.
+      if(this.theme.variant===3){
+        for(let i=0;i<6;i++)paint('base','stripe',0,(i-2.5)*d*.14,.16,d*.052);
+        for(const side of [-1,1])paint('detail','trim',side*w*.16,0,.06,d*.62);
+      }else if(this.theme.variant===4){
+        for(let i=0;i<9;i++)paint('detail','stripe',0,(i-4)*d*.085,w*.52,.10,.045);
+        for(const side of [-1,1])paint('base','light',side*w*.26,0,.07,d*.68);
+      }else if(this.theme.variant===5){
+        for(const side of [-1,1]){
+          paint('base','light',0,side*d*.24,w*.55,.08);
+          paint('detail','stripe',side*w*.21,0,.12,d*.42);
+        }
+        paint('base','trim',0,0,.07,d*.45);
+      }else{
+        const radius=Math.min(w,d)*.23;
+        for(let i=0;i<24;i++){
+          const a=i/24*Math.PI*2;
+          paint('detail','trim',Math.cos(a)*radius,Math.sin(a)*radius,.10,radius*.21,Math.PI/2-a);
+        }
+        paint('base','stripe',0,0,.12,d*.72);
+      }
+    }
+  }
+
+  _riftSkyline() {
+    // All silhouette objects lie beyond the outer foundation and cannot be
+    // mistaken for accessible geometry. No colliders, shadows or raycasts.
+    const variant=this.theme.variant,[w,,l]=this.config.foundation.size;
+    const banks=[{n:9,width:w,z:l/2+28,angle:Math.PI},{n:9,width:w,z:-l/2-28,angle:0},
+      {n:8,width:l,z:w/2+28,angle:-Math.PI/2},{n:8,width:l,z:-w/2-28,angle:Math.PI/2}];
+    banks.forEach((b,bi)=>{
+      for(let i=0;i<b.n;i++){
+        const along=((i+.5)/b.n-.5)*b.width;
+        const frame={position:bi<2?[along,0,b.z]:[b.z,0,along],angle:b.angle};
+        const k=hash(i+bi*173+variant*911)%13;
+        const p=(tier,material,offset,size,rot=[0,frame.angle,0],geo='box')=>this._piece(tier,material,framePoint(frame,offset),size,rot,geo);
+        if(variant===3){
+          const h=35+k*3.1, width=9+(k%4);
+          p('base','facade',[0,h/2-2,0],[width,h,11]);
+          p('detail','facade',[0,h-2,0],[width*.63,6,8]);
+          // Distinct two-tone neon skyline signs, not gameplay prompts.
+          for(let j=0;j<4;j++)p('detail','distant',[0,h*(.2+j*.16),5.58],[width*.72,.19,.075]);
+          p('high','distant',[width*.3,h*.51,5.64],[.24,h*.5,.1]);
+          if(i%3===0)p('detail','facade',[0,h+3,0],[1.2,11,1.2]);
+        } else if(variant===4){
+          const h=28+k*1.6;
+          p('base','facade',[0,h/2-2,0],[3.6,h,3.6],[0,b.angle,0],'cylinder');
+          p('detail','facade',[0,h-2,0],[4.3,1.4,4.3],[0,b.angle,0],'cylinder');
+          p('detail','distant',[0,h*.53,0],[3.68,.42,3.68],[0,b.angle,0],'cylinder');
+          if(i%2===0){
+            p('base','facade',[5,8,2],[9,20,7]);
+            p('detail','distant',[5,17,5.55],[7,.4,.06]);
+          }
+        } else if(variant===5){
+          // Mountain ridges: broad faceted silhouettes with a pale snow cap.
+          const h=36+k*3.6;
+          p('base','facade',[0,h/2-6,-6],[13,h,15],[0,b.angle,0],'peak');
+          p('detail','light',[0,h*.80-6,-6],[4.6,h*.4,5.3],[0,b.angle,0],'peak');
+          if(i%3===0){
+            p('base','facade',[0,5,5],[8,10,8]);
+            p('detail','distant',[0,7,9.1],[5,.25,.1]);
+          }
+        } else {
+          // Docked station modules, segmented rings and solar banks.
+          const h=12+k;
+          p('base','facade',[0,h+7,0],[4.5,15,4.5],[Math.PI/2,b.angle,0],'cylinder');
+          p('detail','distant',[0,h+7,0],[4.65,.35,4.65],[Math.PI/2,b.angle,0],'cylinder');
+          p('base','facade',[0,h+7,0],[1.1,7,18]);
+          p('detail','distant',[0,h+7,-7],[9,.36,7]);
+          p('high','distant',[0,h+7,7],[9,.36,7]);
+          if(i%2===0)p('detail','facade',[0,h+7,0],[12,12,12],[0,b.angle,0],'orbit');
+        }
+      }
+    });
   }
 
   _skyline() {
@@ -527,9 +691,10 @@ export class ArenaScenery {
     const material = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: false,
       uniforms: {
-        horizon: { value: new THREE.Color(this.theme.variant===1?0x594137:this.theme.variant===2?0x2d5157:0x293f65) },
+        horizon: { value: new THREE.Color(this.theme.horizon ?? (this.theme.variant===1?0x594137:this.theme.variant===2?0x2d5157:0x293f65)) },
         atmosphereVariant: { value: this.theme.variant },
         atmosphereDetail: { value: 1 },
+        atmosphereTime: {value:0},
         zenith: { value: new THREE.Color(this.theme.zenith) },
         haze: { value: new THREE.Color(this.theme.haze) },
       },
@@ -541,7 +706,7 @@ export class ArenaScenery {
         }`,
       fragmentShader: `varying vec3 vDirection;
         uniform vec3 horizon; uniform vec3 zenith; uniform vec3 haze;
-        uniform float atmosphereVariant; uniform float atmosphereDetail;
+        uniform float atmosphereVariant; uniform float atmosphereDetail; uniform float atmosphereTime;
         float hash21(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         float noise2(vec2 p) {
           vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
@@ -553,9 +718,58 @@ export class ArenaScenery {
           float height = clamp(ray.y, 0.0, 1.0);
           vec3 color = mix(horizon, zenith, smoothstep(0.0, 1.0, height));
           vec2 angular=vec2(atan(ray.z,ray.x),ray.y);
+          vec2 directionUV=vec2(ray.x*1.18+ray.z*.57,ray.y+ray.z*.32);
+          float azimuth=(angular.x+3.14159265359)/6.28318530718;
           float hazeBand=smoothstep(-.04,.05,ray.y)*(1.0-smoothstep(.22,.62,height));
-          float clouds=atmosphereDetail>.5?mistBands(vec2(angular.x*3.0, angular.y*12.0))-.26:0.14;
+          float clouds=atmosphereDetail>.5?mistBands(directionUV*vec2(8.0,12.0))-.26:0.14;
           color=mix(color,haze,clamp(clouds*hazeBand*1.35,0.0,.62));
+          if(atmosphereVariant>=3.0) {
+            // Different worlds painted in direction-space, one draw; reduced
+            // motion freezes atmosphereTime and low quality skips fine noise.
+            float t=atmosphereTime;
+            if(atmosphereVariant<3.5) {
+              float band=exp(-((height-.15)*4.0)*((height-.15)*4.0));
+              color+=vec3(.11,.025,.18)*band;
+              color+=vec3(.07,.08,.23)*pow(max(0.0,dot(ray,normalize(vec3(.8,.15,-.6)))),3.0)*band;
+              if(atmosphereDetail>.5) {
+                vec2 rain=vec2(azimuth*1382.0+height*60.0,height*14.0+t*.27);
+                vec2 f=fract(rain), cell=floor(rain);cell.x=mod(cell.x,1382.0);float streak=step(.987,hash21(cell))*(1.0-smoothstep(.02,.07,abs(f.x-.5)))*smoothstep(.15,.55,f.y);
+                color+=vec3(.36,.44,.60)*streak*.24;
+              }
+            } else if(atmosphereVariant<4.5) {
+              float glow=exp(-((height-.035)*4.3)*((height-.035)*4.3));
+              color+=vec3(.31,.085,.018)*glow;
+              if(atmosphereDetail>.5)color+=vec3(.18,.065,.025)*mistBands(vec2(directionUV.x*10.0,directionUV.y*8.0-t*.035))*glow;
+            } else if(atmosphereVariant<5.5) {
+              float wave=.42+.10*sin(angular.x*3.0+t*.04)+.06*sin(angular.x*7.0);
+              float ribbon=exp(-((height-wave)*12.0)*((height-wave)*12.0));
+              color+=vec3(.045,.29,.19)*ribbon*(.65+.35*sin(angular.x*13.0));
+              color+=vec3(.08,.14,.23)*exp(-((height-wave-.09)*12.0)*((height-wave-.09)*12.0));
+              if(atmosphereDetail>.5){
+                vec2 flake=vec2(azimuth*534.0,height*45.0)+vec2(t*.06,t*.13);vec2 cell=floor(flake);cell.x=mod(cell.x,534.0);
+                float fleck=step(.985,hash21(cell))*(1.0-smoothstep(.06,.22,length(fract(flake)-.5)));
+                color+=vec3(.52,.67,.78)*fleck*.55;
+              }
+            } else {
+              vec3 direction=normalize(vec3(-.6,.32,-.7));
+              float a=acos(clamp(dot(ray,direction),-1.0,1.0));
+              float planet=1.0-smoothstep(.22,.225,a);
+              float atmosphere=exp(-((a-.225)*55.0)*((a-.225)*55.0));
+              vec3 planetColor=mix(vec3(.05,.07,.17),vec3(.13,.25,.48),smoothstep(.02,.31,height));
+              if(atmosphereDetail>.5)planetColor*=.65+.35*mistBands(directionUV*28.0);
+              color=mix(color,planetColor,planet);
+              color+=vec3(.13,.21,.53)*atmosphere;
+              if(atmosphereDetail>.5){
+                vec2 sg=vec2(azimuth*1162.0,height*210.0);vec2 f=fract(sg), cell=floor(sg);cell.x=mod(cell.x,1162.0);
+                float spark=step(.986,hash21(cell))*(1.0-smoothstep(.03,.14,length(f-.5)));
+                color+=vec3(.78,.84,1.0)*spark*(1.0-planet);
+              }
+            }
+            gl_FragColor=vec4(color,1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            return;
+          }
           vec3 orbDir=normalize(vec3(-.44,.27,-.88));
           if(atmosphereVariant>1.5) orbDir=normalize(vec3(.58,.30,-.71));
           if(atmosphereVariant>.5&&atmosphereVariant<1.5) orbDir=normalize(vec3(-.70,.22,-.62));
@@ -565,12 +779,12 @@ export class ArenaScenery {
           color+=lightColor*exp(-angle*angle/0.024)*(.19+.22*atmosphereVariant/2.0);
           float edge=1.0-smoothstep(radius-.004,radius+.002,angle);
           vec3 orbCol=atmosphereVariant>.5&&atmosphereVariant<1.5?vec3(1.0,.58,.24):vec3(.26,.39,.61);
-          orbCol*=atmosphereDetail>.5?.56+.44*noise2(angular*74.0):.8;
+          orbCol*=atmosphereDetail>.5?.56+.44*noise2(directionUV*74.0):.8;
           color=mix(color,orbCol,edge*.90);
           float rim=(angle-radius)*85.0;
           color+=lightColor*exp(-rim*rim)*.31;
           if(atmosphereVariant<.5 && atmosphereDetail>.5) {
-            vec2 starGrid=angular*160.0, cell=floor(starGrid);
+            vec2 starGrid=vec2(azimuth*1005.0,height*160.0), cell=floor(starGrid);cell.x=mod(cell.x,1005.0);
             float star=step(.992,hash21(cell))*max(0.0,1.0-length(fract(starGrid)-.5)*7.0);
             color+=vec3(.54,.70,1.0)*star*smoothstep(.10,.4,height)*(1.0-edge);
           }
@@ -592,12 +806,13 @@ export class ArenaScenery {
     this.layers.detail.visible=this.quality!=='low';
     this.layers.high.visible=this.quality==='high';
     if(this.sky) this.sky.material.uniforms.atmosphereDetail.value=this.quality==='low'?0:1;
-    if(this.reducedMotion || this.quality==='low') this.materials.pulse.emissiveIntensity=0.38;
+    if(this.reducedMotion || this.quality==='low') {this.materials.pulse.emissiveIntensity=0.38;if(this.sky)this.sky.material.uniforms.atmosphereTime.value=0;}
   }
 
   update(elapsed) {
     // A very slow ambient modulation, never a strobe or a gameplay cue.
     if(this.reducedMotion || this.quality==='low') return;
+    if(this.sky)this.sky.material.uniforms.atmosphereTime.value=elapsed;
     this.materials.pulse.emissiveIntensity=0.38+Math.sin(elapsed*0.65)*0.065;
   }
 

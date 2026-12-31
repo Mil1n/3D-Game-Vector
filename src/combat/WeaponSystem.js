@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sculptedBox, profileShell, curledGlove, tintGeometry, segmentedSleeve, VIEWMODEL_LAYER } from '../visuals/modelArt.js';
+import { isEliteEnemy } from '../configs/enemyConfigs.js';
 import { WEAPON_CONFIGS, WEAPON_ORDER } from '../configs/weaponConfigs.js';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -523,6 +524,20 @@ export class WeaponSystem {
     }
     this.currentModel.visible = this.enabled;
     this.subscribeViewmodelMotion();
+  }
+
+  // Cosmetic-only operator finish; weapon materials and simulation stay unchanged.
+  setOperatorTheme(themeId) {
+    const colors = themeId === 'theme-rift' ? [0x42336a, 0x332943, 0xb8a7ff]
+      : themeId === 'theme-verdant' ? [0x245349, 0x213b38, 0x83ffc9]
+      : [0x253d54, 0x26303d, 0x9daebf];
+    const names = ['operator-sleeve', 'operator-glove', 'operator-armor'];
+    for (const model of this.models.values()) model.traverse(object => {
+      for (const material of (Array.isArray(object.material) ? object.material : [object.material])) {
+        const index = names.indexOf(material?.name);
+        if (index >= 0) material.color.setHex(colors[index]);
+      }
+    });
   }
 
   defaultModifiers() {
@@ -1427,7 +1442,7 @@ export class WeaponSystem {
       .filter((enemy) => this.arena?.hasLineOfSight?.(sourcePoint, enemy.root.position.clone().add(new THREE.Vector3(0, 1, 0))) ?? true)
       .sort((a, b) => a.root.position.distanceToSquared(sourcePoint) - b.root.position.distanceToSquared(sourcePoint))[0];
     if (!target) return null;
-    const targetPoint = target.root.position.clone().add(new THREE.Vector3(0, target.type === 'warden' ? 1.45 : 1.05, 0));
+    const targetPoint = target.root.position.clone().add(new THREE.Vector3(0, isEliteEnemy(target.type) ? 1.45 : 1.05, 0));
     const direction = targetPoint.clone().sub(sourcePoint).normalize();
     const outcome = this.enemySystem.damage(target, damage, {
       source: 'player', weapon: `${config.id}-ricochet`, zone: 'body', point: targetPoint, direction,

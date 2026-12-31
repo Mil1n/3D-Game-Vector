@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { enemyArchetype } from '../configs/enemyConfigs.js';
 import { sculptedBox, tintGeometry, cosmeticMesh, armouredTorso, robotHelmet, batchCosmeticChildren } from '../visuals/modelArt.js';
 
 const FALLBACK_COLORS = Object.freeze({
@@ -135,7 +136,7 @@ function makeBuilder(root, visualRoot, hitMeshes, materials) {
 function addShield(type, config, visualRoot, materials, builder) {
   if (!(config.shield > 0)) return null;
   const shieldMaterial = new THREE.MeshBasicMaterial({
-    color: type === 'warden' ? 0xb56cff : config.color ?? FALLBACK_COLORS[type],
+    color: config.rift ? config.color : type === 'warden' ? 0xb56cff : config.color ?? FALLBACK_COLORS[type],
     transparent: true,
     opacity: type === 'warden' ? 0.18 : 0.12,
     side: THREE.DoubleSide,
@@ -359,6 +360,71 @@ function buildWarden(root, visualRoot, config, materials, builder) {
   return { body, head, core, orbAnchor, legs, pylons, panels, crown, telegraphLights };
 }
 
+// Distinctive, original low-poly silhouettes for the RIFTWORLDS robots.
+// Decorative objects never register hit zones; shared rig anchors and animations
+// remain intact. Each parent is batched by material after its sculpt is complete.
+function applyRiftArt(config, root, parts, m, builder) {
+  const visual=config.rift?.visual;
+  if(!visual)return;
+  const {plate,jewel,oval}=builder;
+  const palettes={
+    sentinel:[0x224b56,0xaccbd1],
+    skitter:[0x493d12,0xd4bb56],
+    night:[0x182b48,0x436d99],
+    foundry:[0x693b29,0xb87d4c],
+    frost:[0x2a6478,0xc0e1e9],
+    orbital:[0x342c53,0xa9a5d5],
+  };
+  m.armor.color.setHex(palettes[visual][0]);m.armorLight.color.setHex(palettes[visual][1]);
+  const torus=(parent,radius,tube,pos,rotation,arc=Math.PI*2)=>cosmeticMesh(parent,tintGeometry(new THREE.TorusGeometry(radius,tube,5,20,arc)),m.glow,'ART_rift-ring',pos,rotation);
+  const spike=(parent,radius,height,pos,rotation,material=m.armorLight)=>cosmeticMesh(parent,tintGeometry(new THREE.ConeGeometry(radius,height,4)),material,'ART_rift-prism',pos,rotation);
+  if(visual==='sentinel'){
+    root.scale.set(1.13,1.04,1.08);
+    for(const side of [-1,1]){
+      plate(root,[.34,.66,.28],[side*.54,1.3,.24],m.armor,[0,side*.18,side*.12],'ART_sentinel-guard');
+      plate(root,[.17,.54,.06],[side*.54,1.3,.4],m.glow,[0,0,side*.12],'ART_sentinel-light');
+    }
+    torus(root,.28,.035,[0,1.40,.42],[0,0,0],Math.PI*1.7);
+  }else if(visual==='skitter'){
+    root.scale.set(.78,.81,1.14);
+    for(const side of [-1,1]){
+      spike(root,.16,.55,[side*.43,1.11,-.33],[-.85,0,side*.65]);
+      jewel(root,.12,[side*.32,1.36,.3],m.glow,[1,.38,.7],'ART_skitter-sensor');
+    }
+    plate(root,[.53,.18,.48],[0,1.18,-.22],m.armorLight,[-.14,0,0],'ART_skitter-carapace');
+  }else if(visual==='night'){
+    root.scale.set(.91,1.15,.95);
+    for(const side of [-1,1]){
+      spike(root,.19,1.05,[side*.68,2.38,-.2],[0,0,side*-.24],m.armor);
+      torus(root,.37,.025,[side*.64,2.12,-.24],[0,side*.55,0],Math.PI*1.4);
+      plate(root,[.10,.88,.08],[side*.67,1.60,.45],m.glow,[0,0,side*.12],'ART_night-traces');
+    }
+  }else if(visual==='foundry'){
+    root.scale.set(1.15,1.01,1.18);
+    for(const side of [-1,1]){
+      oval(root,.42,[side*.8,1.95,-.16],m.armor,[1.15,.77,1.1],'ART_forge-shoulder');
+      torus(root,.38,.075,[side*.8,1.94,.13],[0,side*.42,0]);
+      plate(root,[.48,.78,.28],[side*.43,1.12,-.38],m.armorLight,[.1,0,0],'ART_forge-bracing');
+    }
+  }else if(visual==='frost'){
+    root.scale.set(.94,1.08,1.02);
+    for(const side of [-1,1]){
+      spike(root,.23,.95,[side*.82,2.05,-.13],[0,0,side*-.54]);
+      spike(root,.14,.66,[side*.61,1.84,.49],[.15,0,side*-.42],m.glow);
+    }
+    spike(root,.25,.71,[0,2.70,-.16],[0,0,0],m.armorLight);
+  }else if(visual==='orbital'){
+    root.scale.set(1.04,.98,1.12);
+    torus(root,1.20,.045,[0,1.91,-.36],[Math.PI*.26,0,.24],Math.PI*1.85);
+    for(const side of [-1,1]){
+      torus(root,.46,.05,[side*.82,1.80,-.12],[.3,.51*side,side*.6],Math.PI*1.8);
+      jewel(root,.2,[side*.98,2.18,-.09],m.glow,[.8,1.3,.8],'ART_orbital-satellite');
+    }
+  }
+  // Existing elite shield intercept geometry already covers the rig; recolour
+  // the visual response so the boss identity stays recognizable.
+}
+
 export function makeEnemyVisual(type, config) {
   const root = new THREE.Group();
   root.name = `${config.name ?? type}`;
@@ -368,15 +434,18 @@ export function makeEnemyVisual(type, config) {
   rememberTransform(visualRoot);
   root.add(visualRoot);
   const hitMeshes = [];
-  const materials = makeMaterials(type, config.color);
+  const archetype=enemyArchetype(type);
+  const materials = makeMaterials(archetype, config.color);
   const builder = makeBuilder(root, visualRoot, hitMeshes, materials);
 
   let visualParts;
-  if (type === 'hunter') visualParts = buildHunter(root, visualRoot, config, materials, builder);
-  else if (type === 'warden') visualParts = buildWarden(root, visualRoot, config, materials, builder);
+  if (archetype === 'hunter') visualParts = buildHunter(root, visualRoot, config, materials, builder);
+  else if (archetype === 'warden') visualParts = buildWarden(root, visualRoot, config, materials, builder);
   else visualParts = buildTrooper(root, visualRoot, config, materials, builder);
 
-  const shield = addShield(type, config, visualRoot, materials, builder);
+  const shield = addShield(archetype, config, visualRoot, materials, builder);
+  applyRiftArt(config,visualRoot,visualParts,materials,builder);
+  rememberTransform(visualRoot);
   visualParts.visualRoot = visualRoot;
   visualParts.shield = shield;
   root.userData.materials = materials.all;
@@ -487,9 +556,9 @@ export function updateEnemyVisual(enemy, dt) {
   const speed = enemy.velocity?.length?.() ?? 0;
   const motion = clamp01(speed / Math.max(0.1, enemy.config.speed ?? 4));
   restoreTransform(parts.visualRoot);
-  parts.visualRoot.position.y += Math.sin(enemy.visualTime * (enemy.type === 'hunter' ? 5.6 : 3.8) + enemy.bobOffset) * (enemy.type === 'hunter' ? 0.035 : 0.015);
-  if (enemy.type === 'hunter') animateHunter(enemy, parts, enemy.visualTime, motion);
-  else if (enemy.type === 'warden') animateWarden(enemy, parts, enemy.visualTime, motion);
+  parts.visualRoot.position.y += Math.sin(enemy.visualTime * (enemyArchetype(enemy.type) === 'hunter' ? 5.6 : 3.8) + enemy.bobOffset) * (enemyArchetype(enemy.type) === 'hunter' ? 0.035 : 0.015);
+  if (enemyArchetype(enemy.type) === 'hunter') animateHunter(enemy, parts, enemy.visualTime, motion);
+  else if (enemyArchetype(enemy.type) === 'warden') animateWarden(enemy, parts, enemy.visualTime, motion);
   else animateTrooper(enemy, parts, enemy.visualTime, motion);
 
   const reaction = enemy.hitReaction;

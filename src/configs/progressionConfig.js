@@ -1,3 +1,5 @@
+import { MAP_ORDER } from './mapConfigs.js';
+
 export const PROGRESSION_CONFIG = Object.freeze({
   experienceScale: 260,
   maxLevel: 100,
@@ -80,6 +82,8 @@ export const COSMETIC_CATALOG = Object.freeze([
   { id: 'theme-amber', kind: 'theme', name: 'Янтарный контур', color: '#ffc36b', accent: '#ff875e', level: 2, description: 'Тёплый акцент оформления.' },
   { id: 'theme-magenta', kind: 'theme', name: 'Магента', color: '#ff70d3', accent: '#bc8cff', level: 3, description: 'Неоновый фиолетовый акцент.' },
   { id: 'theme-ice', kind: 'theme', name: 'Ледяной спектр', color: '#a8d7ff', accent: '#64f4ff', level: 5, description: 'Холодное контрастное оформление.' },
+  { id: 'theme-rift', kind: 'theme', name: 'Орбитальный разлом', color: '#b8a7ff', accent: '#72e4f2', level: 4, description: 'Фиолетовый спектр RIFTWORLDS.' },
+  { id: 'theme-verdant', kind: 'theme', name: 'Неоновый город', color: '#83ffc9', accent: '#6fcbfa', level: 6, description: 'Мятный неон ночного мегаполиса.' },
   { id: 'reticle-vector', kind: 'reticle', name: 'Вектор', color: '#f5ffff', accent: '#64f4ff', level: 1, description: 'Стандартный цвет указателя.' },
   { id: 'crosshair-cyan', kind: 'reticle', name: 'Циан', color: '#64f4ff', accent: '#64f4ff', level: 1, description: 'Косметический цвет указателя.' },
   { id: 'crosshair-amber', kind: 'reticle', name: 'Янтарь', color: '#ffd36e', accent: '#ffd36e', level: 2, description: 'Косметический цвет указателя.' },
@@ -205,10 +209,18 @@ export function normalizeProgressionDetails(profile = {}) {
   for (const candidate of [...runHistory, ...dailyResults]) {
     if (isBetterRun(candidate, personalBests[candidate.mode], candidate.mode)) personalBests[candidate.mode] = candidate;
   }
+  const mapBests = Object.fromEntries(MAP_ORDER.map(id => [id, Object.fromEntries(RUN_MODES.map(mode => {
+    const row=source.mapBests?.[id]?.[mode];
+    const entry=row && typeof row==='object' && !Array.isArray(row) ? normalizeRunEntry(row,mode) : null;
+    return [mode,entry?.mapId===id && (mode!=='daily'||entry.dailyKey) && isBetterRun(entry,null,mode) ? entry : null];
+  }))]));
+  for(const candidate of [...runHistory,...dailyResults,...Object.values(personalBests)].filter(Boolean)){
+    if(Object.hasOwn(mapBests,candidate.mapId) && isBetterRun(candidate,mapBests[candidate.mapId][candidate.mode],candidate.mode))mapBests[candidate.mapId][candidate.mode]=candidate;
+  }
   const modeStats = normalizeModeStats(source.modeStats, profile, personalBests, runHistory);
   const mastery = masteryWithState(modeStats, dailyResults, source.mastery);
   const seenRunIds = [...new Set([...unique(source.seenRunIds), ...runHistory.map((entry) => entry.id).filter(Boolean)])].slice(0, PROGRESSION_CONFIG.recentRunIdLimit);
-  return { loadout, mastery, runHistory, personalBests, dailyResults, modeStats, seenRunIds, dailyCutoff };
+  return { loadout, mastery, runHistory, personalBests, mapBests, dailyResults, modeStats, seenRunIds, dailyCutoff };
 }
 
 export function getCosmeticCatalog(profile = {}) {
@@ -230,7 +242,7 @@ export function getProgressionView(profile = {}) {
   return {
     level, totalXp, nextLevelExperience, experienceToNext: nextLevelExperience === null ? 0 : Math.max(0, nextLevelExperience - totalXp),
     levelProgress, loadout: details.loadout, mastery: details.mastery,
-    runHistory: details.runHistory, personalBests: details.personalBests, dailyResults: details.dailyResults,
+    runHistory: details.runHistory, personalBests: details.personalBests, mapBests: details.mapBests, dailyResults: details.dailyResults,
     modeStats: details.modeStats, cosmetics: cosmeticsWithState(profile, level, details.loadout), masteryCatalog: masteriesWithState(details.mastery),
   };
 }

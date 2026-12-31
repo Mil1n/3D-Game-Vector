@@ -10,7 +10,7 @@ const valid = p => p && finite(p.x) && finite(p.z);
 export function projectArenaPoint(map, point, size = 160) {
   const pos = coords(point);
   if (!valid(pos)) return null;
-  const radius = Math.max(1, Number(map?.bounds?.radius) || 60);
+  const radius = Math.max(1, Number(map?.bounds?.radius) || 60, Number(map?.foundation?.size?.[0])/2 || 0, Number(map?.foundation?.size?.[2])/2 || 0);
   const half = size / 2;
   const scale = (half - 9) / radius;
   return { x: clamp(half + pos.x * scale, 4, size - 4), y: clamp(half + pos.z * scale, 4, size - 4), scale };
@@ -76,10 +76,19 @@ export class ArenaNavigator {
       if (!box.position || !box.size) continue;
       const p = projectArenaPoint(map, box.position, size);
       if (!p) continue;
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(-(box.rotation?.[1] ?? 0));
-      ctx.fillStyle = box.surface ? '#4d6170' : '#617685';
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(-(box.rotation?.[1] ?? box.rotationY ?? 0));
+      ctx.fillStyle = box.role === 'boundary' ? '#3d5260' : box.role === 'surface' || box.surface ? '#40586a' : '#617685';
       ctx.fillRect(-box.size[0]*scale/2, -box.size[2]*scale/2, box.size[0]*scale, box.size[2]*scale);
       ctx.restore();
+    }
+    if (map.rift) {
+      // Navigation is schematic: only known public layout objects appear. Hidden
+      // optional routes and undiscovered secrets are intentionally not exposed.
+      ctx.strokeStyle='#75c9d1';
+      for(const pad of [...(map.traversal?.launchPads??[]),...(map.traversal?.speedBoosters??[])]){
+        const p=projectArenaPoint(map,pad.position,size);if(!p)continue;
+        ctx.strokeRect(p.x-2,p.y-2,4,4);
+      }
     }
     if (mark) {
       ctx.strokeStyle = '#ffcb77'; ctx.lineWidth = 1.5;

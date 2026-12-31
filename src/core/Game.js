@@ -29,7 +29,7 @@ import { UpgradeSystem } from '../systems/UpgradeSystem.js';
 import { AchievementSystem } from '../systems/AchievementSystem.js';
 import { UIManager } from '../ui/UIManager.js';
 import { GAME_CONFIG } from '../configs/gameConfig.js';
-import { DEFAULT_MAP_ID } from '../configs/mapConfigs.js';
+import { ENEMY_CONFIGS } from '../configs/enemyConfigs.js';
 import { createModeInfo, modeRandom, getDailyChallenge } from '../configs/modeConfigs.js';
 
 const PLAYING_STATES = new Set([GAME_STATES.PLAYING, GAME_STATES.TUTORIAL]);
@@ -156,7 +156,8 @@ export class Game {
     this.debugLayer = null;
     this.debugRefresh = 0;
     this.matchDifficulty = this.settings.get('gameplay.difficulty', GAME_CONFIG.defaultDifficulty);
-    this.matchMapId = DEFAULT_MAP_ID;
+    // New sessions showcase RIFTWORLDS; classic maps remain individually selectable.
+    this.matchMapId = 'night-district';
     this.matchModeInfo = createModeInfo({ mapId: this.matchMapId, difficulty: this.matchDifficulty });
     this.matchTutorial = false;
     this.tutorialStep = 0;
@@ -194,6 +195,7 @@ export class Game {
 
       this.ui.showLoading(0.32, 'Формирование Нулевой решётки');
       this.createSimulation();
+      this.weapons?.setOperatorTheme?.(profile.progression?.loadout?.theme);
       await this.assets.loadAll({ strict: false });
 
       this.ui.showLoading(0.78, 'Синхронизация боевых систем');
@@ -238,6 +240,7 @@ export class Game {
       autoApplyShifts: false,
     });
     this.arena.build(this.world);
+    this.sceneManager.setMapPresentation?.(this.arena.mapConfig);
     this.traversalPads = new TraversalPadSystem({
       scene: this.sceneManager.scene,
       eventBus: this.eventBus,
@@ -251,6 +254,7 @@ export class Game {
       config: GAME_CONFIG.player,
       spawn: this.arena.getSafePlayerSpawn(),
     });
+    this.player.setParkourEnabled?.(Boolean(this.arena.mapConfig.rift));
     this.arenaHazards = new ArenaHazardSystem({
       scene: this.sceneManager.scene,
       eventBus: this.eventBus,
@@ -351,6 +355,7 @@ export class Game {
     on('ui:select-cosmetic', async (selection) => {
       try {
         const profile = await chooseProfileCosmetic(this.save, this.settings, selection);
+        this.weapons?.setOperatorTheme?.(profile.progression?.loadout?.theme);
         applyProfileAppearance(document.documentElement, profile);
         this.ui.setProfile?.(this.decorateProfile(profile));
       } catch {
@@ -369,6 +374,7 @@ export class Game {
     on('ui:reset-save', async () => {
       window.clearTimeout(this.profileSaveTimer);
       const profile = await this.save.reset();
+      this.weapons?.setOperatorTheme?.(profile.progression?.loadout?.theme);
       applyProfileAppearance(document.documentElement, profile);
       this.ui.profile = this.decorateProfile(profile);
       this.ui.showMainMenu(this.ui.profile);
@@ -411,7 +417,8 @@ export class Game {
     });
 
     on('director:hud', (hud) => {
-      this.lastHud = { ...this.lastHud, ...hud };
+      const parkour=this.player?.getParkourState?.() ?? {};
+      this.lastHud = { ...this.lastHud, ...hud, ...parkour, parkourEnabled:Boolean(this.arena?.mapConfig?.rift) };
       this.ui.updateHUD(this.lastHud);
       const objective = this.director?.objective;
       this.navigator?.update({
@@ -456,6 +463,12 @@ export class Game {
       });
     });
 
+    on('arena:prop-shattered', (effect={}) => {
+      if (!this.explosiveProps?.reducedMotion) {
+        this.effects?.spawnImpact?.(effect.position,new THREE.Vector3(0,1,0),effect.color??0x9edaff,10);
+      }
+      this.audio?.playEffect?.('impact', { position:effect.position, volume:.35, pitch:1.16 });
+    });
     on('arena:prop-armed', (effect) => {
       this.audio?.playAt?.('hazardWarning', effect.position, { gain: 0.85, pitch: 1.2, maxDistance: 38 });
     });
@@ -534,7 +547,7 @@ export class Game {
     });
     on('enemy:killed', ({ id, type, headshot, score }) => {
       const labels = { trooper: 'Штурмовик', hunter: 'Охотник', warden: 'Страж Разлома' };
-      this.ui.updateHUD({ killfeed: { id, enemy: labels[type] ?? type, headshot, score } });
+      this.ui.updateHUD({ killfeed: { id, enemy: labels[type] ?? ENEMY_CONFIGS[type]?.name ?? type, headshot, score } });
     });
     on('player:damaged', ({ direction, health, armor }) => {
       this.ui.updateHUD({ damageDirection: direction, health, armor });
@@ -546,6 +559,12 @@ export class Game {
       this.ui.showToast({ type: 'success', title: 'ДОСТИЖЕНИЕ', message: `${achievement.name} — ${achievement.description}`, duration: 5200 });
     });
 
+    const refreshParkour=()=>{
+      if (!PLAYING_STATES.has(this.state.state))return;
+      this.lastHud={...this.lastHud,...(this.player?.getParkourState?.()??{}),parkourEnabled:Boolean(this.arena?.mapConfig?.rift)};
+      this.ui.updateHUD(this.lastHud);
+    };
+    for(const event of ['player:double-jumped','player:wall-run-started','player:wall-run-ended','player:wall-jumped','player:landed']) on(event,refreshParkour);
     on('player:jumped', () => this.advanceTutorialWhen(1));
     on('player:dashStarted', () => {
       this.advanceTutorialWhen(2);
@@ -691,6 +710,7 @@ export class Game {
       this.enemies.reset();
       this.effects.reset();
       this.arena.setMap(this.matchMapId, { rebuild: true });
+      this.sceneManager.setMapPresentation?.(this.arena.mapConfig);
       this.traversalPads?.setMap?.(this.arena.mapConfig);
       this.arenaHazards?.setMap?.(this.arena.mapConfig);
       this.explosiveProps?.setMap?.(this.arena.mapConfig);
@@ -711,6 +731,7 @@ export class Game {
     this.traversalPads?.reset?.();
     this.arenaHazards?.reset?.();
     this.explosiveProps?.reset?.();
+    this.player.setParkourEnabled?.(Boolean(this.arena.mapConfig.rift));
     this.player.reset(this.arena.getSafePlayerSpawn());
     // Reset invulnerability after movement-only practice, including a direct retry.
     this.player.setInvincible?.(!modeInfo.combat);
@@ -773,6 +794,7 @@ export class Game {
     void this.input.requestPointerLock(this.canvas, { rawInput: this.settings.get('controls.rawInput', true) });
     const resumed = this.state.resume({ reason: 'ui' });
     if (resumed) {
+      this.director?.resumeRiftEvents?.();
       this.audio.setVolume('master', this.settings.get('audio.master', 0.8));
       this.ui.showHUD();
       this.ui.showInputActivation?.({ fallback: this.input.isFallbackActive });
@@ -809,6 +831,7 @@ export class Game {
     void this.audio.unlock();
     void this.input.requestPointerLock(this.canvas, { rawInput: this.settings.get('controls.rawInput', true) });
     this.state.transition(GAME_STATES.PLAYING, { reason: 'upgrade-selected', id });
+    this.director?.resumeRiftEvents?.();
     this.audio.setVolume('master', this.settings.get('audio.master', 0.8));
     this.ui.showHUD();
     this.ui.showInputActivation?.({ fallback: this.input.isFallbackActive });
@@ -858,6 +881,7 @@ export class Game {
 
   returnToMenu({ show = true } = {}) {
     this.resetSimulationTiming();
+    this.director?.stopRiftEvents?.();
     this.adaptiveQualityReduced = false;
     this.lowFpsTime = 0;
     if (this.effects) this.effects.quality = this.settings.get('graphics.particles', 'medium');
@@ -889,7 +913,8 @@ export class Game {
     if (!this.sceneManager?.camera) return;
     this.resetCameraPresentation?.();
     const camera = this.sceneManager.camera;
-    camera.position.set(20, 11, 29);
+    if(this.arena?.mapConfig?.rift)camera.position.set(28,20,45);
+    else camera.position.set(20, 11, 29);
     camera.lookAt(0, 4, 0);
   }
 
@@ -900,7 +925,10 @@ export class Game {
       void this.finishTutorial(false);
       return;
     }
-    this.ui.showTutorial({ index: this.tutorialStep, kicker: `ПРОТОКОЛ // ${String(this.tutorialStep + 1).padStart(2, '0')}`, ...step });
+    const parkourStep=this.arena?.mapConfig?.rift && this.tutorialStep===1
+      ? { ...step,text:'Пробел — прыжок; повторное нажатие в воздухе — второй прыжок. Спринт вдоль стены в воздухе открывает бег по стене.' }
+      : step;
+    this.ui.showTutorial({ index: this.tutorialStep, kicker: `ПРОТОКОЛ // ${String(this.tutorialStep + 1).padStart(2, '0')}`, ...parkourStep });
   }
 
   advanceTutorialWhen(expected, finish = false) {
@@ -1095,6 +1123,8 @@ export class Game {
 
   resetSimulationTiming() {
     this.physicsAccumulator = 0;
+    this.player?.resetParkour?.({resetAir:false});
+    this.director?.suspendRiftEvents?.();
     this.weapons?.clearInputBuffer?.();
     return this.hitStop?.reset();
   }
@@ -1275,6 +1305,7 @@ export class Game {
     const overdriveWasActive = this.momentum?.endOverdrive?.('runtime-error') === true;
     if (!overdriveWasActive) this.setOverdriveEffects?.(false, {}, 'runtime-error');
     this.resetSimulationTiming?.();
+    this.director?.stopRiftEvents?.();
     this.running = false;
     cancelAnimationFrame(this.raf);
     this.resetCameraPresentation?.();

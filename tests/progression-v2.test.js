@@ -276,3 +276,33 @@ test('debug / ineligible results and practice are rejected without touching pers
   const restored = await manager(storage).load();
   assert.deepEqual(restored.progression.loadout,reset.progression.loadout);
 });
+
+test('records per-map survive history rollover and do not replace global or classic records', async()=>{
+  const {applyRunProgression}=await import('../src/core/runProgression.js');
+  const {normalizeProgressionDetails}=await import('../src/configs/progressionConfig.js');
+  let profile={stats:{},progression:{},totalXp:0};
+  const add=(mapId,score,id)=>{profile=applyRunProgression(profile,{score,duration:20,victory:true,mapId,id},{modeInfo:{mode:'run',mapId,runId:id}}).profile};
+  add('null-grid',100,'classic-best');add('sunken-relay',50,'relay');
+  for(let i=0;i<45;i++) add('sunken-relay',60+i,'relay-'+i);
+  const details=normalizeProgressionDetails(profile);
+  assert.equal(details.mapBests['null-grid'].normal.score,100);
+  assert.equal(details.mapBests['sunken-relay'].normal.score,104);
+  assert.equal(details.personalBests.normal.score,104);
+  assert.equal(details.runHistory.length,40);
+});
+
+test('all four RIFTWORLDS maintain separate eligible map records',async()=>{
+  const {applyRunProgression}=await import('../src/core/runProgression.js');
+  const {normalizeProgressionDetails}=await import('../src/configs/progressionConfig.js');
+  let profile={stats:{},progression:{},totalXp:0};
+  for(const [i,mapId] of ['night-district','iron-foundry','frost-station','orbital-rift'].entries()){
+    profile=applyRunProgression(profile,{score:100+i,duration:20+i,victory:true,mapId},{modeInfo:{mode:'trial',mapId,runId:'new-map-'+i}}).profile;
+  }
+  const details=normalizeProgressionDetails(profile);
+  assert.equal(details.mapBests['night-district'].trial.duration,20);
+  assert.equal(details.mapBests['iron-foundry'].trial.duration,21);
+  assert.equal(details.mapBests['frost-station'].trial.duration,22);
+  assert.equal(details.mapBests['orbital-rift'].trial.duration,23);
+  assert.equal(details.mapBests['null-grid'].trial,null);
+  assert.equal(details.personalBests.trial.duration,20);
+});

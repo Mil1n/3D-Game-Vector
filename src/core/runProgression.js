@@ -119,6 +119,10 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
   const previousBest = details.personalBests[mode];
   const better = improvedDaily && isBetterRun(run, previousBest, mode);
   if (better) details.personalBests[mode] = run;
+  if(improvedDaily && Object.hasOwn(details.mapBests,run.mapId) && isBetterRun(run,details.mapBests[run.mapId][mode],mode)){
+    details.mapBests[run.mapId][mode]=run;
+  }
+
 
   if (mode === 'daily' && improvedDaily) {
     const rows = [run, ...details.dailyResults.filter((entry) => entry.dailyKey !== run.dailyKey)].sort((a, b) => b.dailyKey.localeCompare(a.dailyKey));

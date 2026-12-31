@@ -30,6 +30,15 @@ export const DEFAULT_PLAYER_CONFIG = Object.freeze({
   jumpSpeed: 7.25,
   coyoteTime: 0.12,
   jumpBufferTime: 0.14,
+  parkourEnabled: true,
+  doubleJumpSpeed: 6.9,
+  slideJumpCarry: 10.6,
+  wallRunSpeed: 11.6,
+  wallRunDuration: 0.82,
+  wallRunCooldown: 0.45,
+  wallRunReach: 0.34,
+  wallJumpSpeed: 7.1,
+  wallJumpPush: 5.4,
   slideSpeed: 13.2,
   slideDuration: 0.62,
   slideCooldown: 0.45,
@@ -177,6 +186,21 @@ export class PlayerController {
     this._positionView = new THREE.Vector3();
     this._velocityView = new THREE.Vector3();
     this._groundNormal = new THREE.Vector3(0, 1, 0);
+    this.isWallRunning = false;
+    this._doubleJumpSpent = false;
+    this._wallRunUsed = false;
+    this._wallRunRemaining = 0;
+    this._wallRunCooldownRemaining = 0;
+    this._wallRunSide = 0;
+    this._wallNormal = new THREE.Vector3();
+    this._wallTangent = new THREE.Vector3();
+    this._wallRayEnd = new CANNON.Vec3();
+    this._wallHit = new CANNON.RaycastResult();
+    this._wallRayOptions = {
+      collisionFilterGroup: PLAYER_COLLISION_GROUP,
+      collisionFilterMask: STATIC_WORLD_COLLISION_GROUP,
+      skipBackfaces: true,
+    };
     this._wishDirection = new THREE.Vector3();
 
     this.physicsMaterial = new CANNON.Material('player-frictionless');
@@ -243,7 +267,11 @@ export class PlayerController {
     if (jumpPressed || (normalized.jump && canJumpFromGround)) {
       this._jumpBufferRemaining = this.config.jumpBufferTime;
     }
-    if (canJumpFromGround) this._coyoteRemaining = this.config.coyoteTime;
+    if (canJumpFromGround) {
+      this._coyoteRemaining = this.config.coyoteTime;
+      this._doubleJumpSpent = false;
+      this._wallRunUsed = false;
+    }
 
     const inputLength = Math.hypot(normalized.moveX, normalized.moveForward);
     const moveX = inputLength > 1 ? normalized.moveX / inputLength : normalized.moveX;
@@ -268,9 +296,10 @@ export class PlayerController {
       this._beginDash();
     }
 
+    this._updateWallRun(normalized);
     this._applyHorizontalMovement(dt);
     this._applyTraversalSustain();
-    this._tryBufferedJump();
+    this._tryBufferedJump(jumpPressed);
     this._previousVerticalVelocity = this.body.velocity.y;
   }
 
@@ -397,6 +426,8 @@ export class PlayerController {
     this._slideCooldownRemaining = Math.max(0, this._slideCooldownRemaining - dt);
     this._dashRemaining = Math.max(0, this._dashRemaining - dt);
     this._dashCooldownRemaining = Math.max(0, this._dashCooldownRemaining - dt);
+    this._wallRunRemaining = Math.max(0, this._wallRunRemaining - dt);
+    this._wallRunCooldownRemaining = Math.max(0, this._wallRunCooldownRemaining - dt);
     this._speedBoostRemaining = Math.max(0, this._speedBoostRemaining - dt);
     if (this._speedBoostRemaining <= 0) this._speedBoostScale = 1;
     this._traversalBoostRemaining = Math.max(0, this._traversalBoostRemaining - dt);
@@ -415,6 +446,100 @@ export class PlayerController {
     const gravityScale = Number(this.anomaly?.gravityScale ?? 1);
     if (gravityScale === 1 || !Number.isFinite(gravityScale)) return;
     this.body.force.y += this.body.mass * this.world.gravity.y * (gravityScale - 1);
+  }
+
+  setParkourEnabled(enabled = true) {
+    this.config.parkourEnabled = Boolean(enabled);
+    if (!this.config.parkourEnabled) this.resetParkour();
+  }
+
+  _findWallContact() {
+    // Strictly lateral, torso-height queries against solid static arena bodies.
+    // Slopes, ceilings, distant scenery, and non-contacting entities do not count.
+    const expectedSide = this.isWallRunning ? this._wallRunSide : 0;
+    const reach = this.config.radius + this.config.wallRunReach;
+    for (const side of [-1, 1]) {
+      if (expectedSide && side !== expectedSide) continue;
+      const p = this.body.position;
+      this._wallRayEnd.set(p.x + TEMP_RIGHT.x * side * reach, p.y, p.z + TEMP_RIGHT.z * side * reach);
+      this._wallHit.reset();
+      this.world.raycastClosest(p, this._wallRayEnd, this._wallRayOptions, this._wallHit);
+      if (!this._wallHit.hasHit || this._wallHit.body?.mass !== 0) continue;
+      const n = this._wallHit.hitNormalWorld;
+      if (Math.abs(n.y) > 0.2 || (n.x * TEMP_RIGHT.x + n.z * TEMP_RIGHT.z) * side > -0.5) continue;
+      const mag = Math.hypot(n.x, n.z);
+      if (mag < 0.95) continue;
+      // Require forward movement along the wall, not simply pushing into it.
+      const tx = -n.z / mag;
+      const tz = n.x / mag;
+      const dot = tx * this._wishDirection.x + tz * this._wishDirection.z;
+      if (Math.abs(dot) < 0.48) continue;
+      this._wallNormal.set(n.x / mag, 0, n.z / mag);
+      this._wallTangent.set(tx * Math.sign(dot), 0, tz * Math.sign(dot));
+      return side;
+    }
+    return 0;
+  }
+
+  _updateWallRun(input) {
+    const canRun = this.config.parkourEnabled && !this.grounded && !this.isDashing
+      && !this.isSliding && !input.crouch && !input.ads && input.sprint && input.moveForward > 0.2
+      && this._traversalBoostRemaining <= 0
+      && (this.isWallRunning || (this._wallRunCooldownRemaining <= 0 && !this._wallRunUsed
+        && this.horizontalSpeed >= 3.8 && this.body.velocity.y <= 5.5));
+    const side = canRun && (!this.isWallRunning || this._wallRunRemaining > 0) ? this._findWallContact() : 0;
+    if (!side) {
+      this._endWallRun();
+      return;
+    }
+    if (!this.isWallRunning) {
+      this.isWallRunning = true;
+      this._wallRunSide = side;
+      this._wallRunUsed = true;
+      this._wallRunRemaining = this.config.wallRunDuration;
+      this._coyoteRemaining = 0;
+      this._emit('player:wall-run-started', { side, duration: this._wallRunRemaining });
+    }
+    // A wall-run briefly arrests downward motion, never generates climb or
+    // removes the normal cannon collision. A short downward drift remains.
+    this.body.velocity.y = clamp(this.body.velocity.y, -1.5, 0.8);
+    const gravityScale = Number(this.anomaly?.gravityScale ?? 1);
+    const gravity = Number.isFinite(gravityScale) ? gravityScale : 1;
+    this.body.force.y -= this.body.mass * this.world.gravity.y * gravity * 0.74;
+  }
+
+  _endWallRun() {
+    if (!this.isWallRunning) return false;
+    this.isWallRunning = false;
+    this._wallRunRemaining = 0;
+    this._wallRunSide = 0;
+    this._wallRunCooldownRemaining = this.config.wallRunCooldown;
+    this._emit('player:wall-run-ended', {});
+    return true;
+  }
+
+  resetParkour({ resetAir = false } = {}) {
+    this._endWallRun();
+    this._jumpBufferRemaining = 0;
+    this._coyoteRemaining = 0;
+    this._wallNormal.set(0, 0, 0);
+    this._wallTangent.set(0, 0, 0);
+    if (resetAir) {
+      this._doubleJumpSpent = false;
+      this._wallRunUsed = false;
+      this._wallRunCooldownRemaining = 0;
+    }
+  }
+
+  getParkourState() {
+    return {
+      wallRunning: this.isWallRunning,
+      doubleJumpAvailable: Boolean(this.config.parkourEnabled && !this._doubleJumpSpent),
+      wallRunRemaining: this._wallRunRemaining,
+      wallRunCooldown: this._wallRunCooldownRemaining,
+      wallRunSide: this._wallRunSide,
+      wallRunUsed: this._wallRunUsed,
+    };
   }
 
   _beginSlide() {
@@ -449,6 +574,14 @@ export class PlayerController {
   }
 
   _applyHorizontalMovement(dt) {
+    if (this.isWallRunning) {
+      const speed = this.config.wallRunSpeed * this._overdriveSpeedScale;
+      const accel = 45 * dt;
+      // Gentle normal component keeps the torso within contact reach.
+      this.body.velocity.x = moveTowards(this.body.velocity.x, this._wallTangent.x * speed - this._wallNormal.x * 0.65, accel);
+      this.body.velocity.z = moveTowards(this.body.velocity.z, this._wallTangent.z * speed - this._wallNormal.z * 0.65, accel);
+      return;
+    }
     if (this.isDashing) {
       this.body.velocity.x = this._dashDirection.x * this.config.dashSpeed * this._overdriveSpeedScale;
       this.body.velocity.z = this._dashDirection.z * this.config.dashSpeed * this._overdriveSpeedScale;
@@ -492,14 +625,41 @@ export class PlayerController {
     this.body.velocity.z += this._traversalDirection.z * increase;
   }
 
-  _tryBufferedJump() {
-    if (this._jumpBufferRemaining <= 0 || this._coyoteRemaining <= 0 || this.isDashing) return;
-    this.body.velocity.y = this.config.jumpSpeed;
+  _tryBufferedJump(jumpPressed = false) {
+    if (this.isDashing || this._jumpBufferRemaining <= 0) return;
+    let speed = this.config.jumpSpeed;
+    let type = 'ground';
+    if (this.isWallRunning && jumpPressed) {
+      type = 'wall';
+      speed = this.config.wallJumpSpeed;
+      const carry = Math.min(this.config.wallRunSpeed, Math.max(5.2, this.horizontalSpeed));
+      this.body.velocity.x = this._wallTangent.x * carry + this._wallNormal.x * this.config.wallJumpPush;
+      this.body.velocity.z = this._wallTangent.z * carry + this._wallNormal.z * this.config.wallJumpPush;
+      this._doubleJumpSpent = true;
+      this._endWallRun();
+    } else if (this._coyoteRemaining > 0) {
+      if (this.isSliding && this.config.parkourEnabled) {
+        const carry = Math.min(this.config.slideSpeed, Math.max(this.horizontalSpeed, this.config.slideJumpCarry));
+        this.body.velocity.x = this._slideDirection.x * carry;
+        this.body.velocity.z = this._slideDirection.z * carry;
+      }
+    } else if (this.config.parkourEnabled && jumpPressed && !this.grounded && !this._doubleJumpSpent) {
+      type = 'double';
+      speed = this.config.doubleJumpSpeed;
+      this._doubleJumpSpent = true;
+      this._endWallRun();
+    } else return;
+    this.body.velocity.y = speed;
     this.grounded = false;
     this._coyoteRemaining = 0;
     this._jumpBufferRemaining = 0;
-    this.isSliding = false;
-    this._emit('player:jumped', { speed: this.config.jumpSpeed });
+    if (this.isSliding) {
+      this.isSliding = false;
+      this._emit('player:slideEnded', {});
+    }
+    if (type === 'double') this._emit('player:double-jumped', { speed });
+    else if (type === 'wall') this._emit('player:wall-jumped', { speed });
+    this._emit('player:jumped', { speed, type });
   }
 
   update(cameraOrDelta = this.camera, maybeDelta = 1 / 60) {
@@ -770,6 +930,7 @@ export class PlayerController {
     const horizontalSpeed = clamp(requestedHorizontal, 0, 40);
     const verticalSpeed = clamp(requestedVertical, 0, 30);
     const sustain = clamp(requestedSustain, 0, 2);
+    this._endWallRun();
     this._traversalEffectDirection.set(directionX, 0, directionZ).normalize();
 
     const projectedSpeed = this.body.velocity.x * this._traversalEffectDirection.x
@@ -807,6 +968,7 @@ export class PlayerController {
   }
 
   teleport(position, { resetVelocity = true } = {}) {
+    this.resetParkour({ resetAir: true });
     const target = asThreeVector(position, this.initialSpawn);
     this.body.position.set(target.x, target.y, target.z);
     this.body.previousPosition.copy(this.body.position);
@@ -859,6 +1021,7 @@ export class PlayerController {
     this._emit('player:healthChanged', { health: this.health, armor: this.armor });
     if (this.health <= 0) {
       this.dead = true;
+      this.resetParkour();
       this.body.velocity.setZero();
       this._emit('player:died', payload);
     }
@@ -1081,6 +1244,7 @@ export class PlayerController {
     if (this.dead) return 'dead';
     if (this.isDashing) return 'dash';
     if (this.isSliding) return 'slide';
+    if (this.isWallRunning) return 'wall-run';
     if (!this.grounded) return this.body.velocity.y > 0 ? 'jump' : 'fall';
     if (this.isCrouching) return 'crouch';
     if (this.isSprinting) return 'sprint';
@@ -1106,6 +1270,7 @@ export class PlayerController {
       overdrive: this.overdriveActive,
       dashCooldown: this._dashCooldownRemaining,
       slideCooldown: this._slideCooldownRemaining,
+      ...this.getParkourState(),
     };
   }
 
@@ -1118,6 +1283,7 @@ export class PlayerController {
 
   dispose() {
     if (this._disposed) return;
+    this.resetParkour();
     this.resetRecoil();
     this.resetHeadBob();
     this.resetSlideTilt();

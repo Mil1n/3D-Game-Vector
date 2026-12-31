@@ -1493,3 +1493,21 @@ test('Overdrive rescales an active reload while preserving progress and disable 
   assert.deepEqual(weapons.runtimeModifiers, weapons.defaultRuntimeModifiers());
   weapons.dispose();
 });
+
+test('Rift operator finishes recolor every suit, leave weapon materials and configuration intact, and restore defaults', () => {
+  const weapons = createWeapons();
+  const color = (model, name) => {
+    let found;
+    model.traverse(o => { if (o.material?.name === name) found = o.material.color.getHex(); });
+    return found;
+  };
+  const originals = [...weapons.models.values()].map(m => color(m,'weapon-shell'));
+  const config = weapons.currentConfig;
+  for (const [theme, expected] of [['theme-rift',0xb8a7ff],['theme-verdant',0x83ffc9],['unknown',0x9daebf]]) {
+    weapons.setOperatorTheme(theme);
+    assert.deepEqual([...weapons.models.values()].map(m => color(m,'operator-armor')),Array(originals.length).fill(expected));
+    assert.deepEqual([...weapons.models.values()].map(m => color(m,'weapon-shell')),originals);
+    assert.equal(weapons.currentConfig,config);
+  }
+  weapons.dispose();
+});

@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { VIEWMODEL_LAYER } from '../visuals/modelArt.js';
 
+const RIFT_LIGHTING = Object.freeze({
+  'night-district': { sky:0xb8c9ff, ground:0x394263, key:0xb9cfff, fill:0x68b4ff, cyan:0x44c6ff, magenta:0xb163ff, fog:0x172a49 },
+  'iron-foundry': { sky:0xffe6ce, ground:0x6a4432, key:0xffdcad, fill:0xe98e4c, cyan:0x7ddef0, magenta:0xff6844, fog:0x573d35 },
+  'frost-station': { sky:0xd9f4ff, ground:0x657f90, key:0xe9f9ff, fill:0x8db7e5, cyan:0x73eed9, magenta:0xb7b8ff, fog:0x466578 },
+  'orbital-rift': { sky:0xc9d2ff, ground:0x3c2b5e, key:0xe3e1ff, fill:0x899cff, cyan:0x55ddff, magenta:0xc852ff, fog:0x111f39 },
+});
+const CLASSIC_LIGHTING={sky:0xc9e8ff,ground:0x46566b,key:0xf4f8ff,fill:0x78b8dd,cyan:0x20dce5,magenta:0xa83cff};
+
 const DEFAULT_SETTINGS = Object.freeze({
   antialias: true,
   shadows: true,
@@ -265,9 +273,42 @@ export class SceneManager {
         Number(this.settings.fogFar) || DEFAULT_SETTINGS.fogFar,
       );
     }
+    if(this.mapPresentation) this._applyMapDistance();
     this.resize();
     this._emit('graphics:changed', { ...this.settings });
     return this.settings;
+  }
+
+  setMapPresentation(mapConfig) {
+    this.mapPresentation=mapConfig??null;
+    const profile=RIFT_LIGHTING[mapConfig?.id]??CLASSIC_LIGHTING;
+    this.lights.hemisphere.color.setHex(profile.sky);
+    this.lights.hemisphere.groundColor.setHex(profile.ground);
+    this.lights.key.color.setHex(profile.key);
+    this.lights.fill.color.setHex(profile.fill);
+    this.lights.cyan.color.setHex(profile.cyan);
+    this.lights.magenta.color.setHex(profile.magenta);
+    this._applyMapDistance();
+  }
+
+  _applyMapDistance() {
+    const profile=RIFT_LIGHTING[this.mapPresentation?.id];
+    const dims=this.mapPresentation?.foundation?.size;
+    const extent=profile && Array.isArray(dims)?Math.max(Number(dims[0])||0,Number(dims[2])||0):0;
+    const span=extent?Math.max(52,extent*.53):52;
+    const shadowCam=this.lights.key.shadow.camera;
+    shadowCam.left=-span;shadowCam.right=span;shadowCam.top=span;shadowCam.bottom=-span;
+    shadowCam.far=extent?Math.max(105,extent*1.15):105;
+    shadowCam.updateProjectionMatrix();
+    this.camera.far=Math.max(Number(this.settings.far)||DEFAULT_SETTINGS.far,extent*1.55);
+    this.camera.updateProjectionMatrix();
+    const color=new THREE.Color(profile?.fog??this.settings.clearColor);
+    this.scene.background.copy(color);
+    if(this.scene.fog){
+      this.scene.fog.color.copy(color);
+      this.scene.fog.near=Math.max(0,Number(this.settings.fogNear)||0,extent*.36);
+      this.scene.fog.far=Math.max(this.scene.fog.near+1,Number(this.settings.fogFar)||DEFAULT_SETTINGS.fogFar,extent*1.18);
+    }
   }
 
   setSettings(partial = {}) {

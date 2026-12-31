@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GAME_CONFIG } from '../configs/gameConfig.js';
+import { RiftEvents, RIFT_PROFILES } from './RiftEvents.js';
 import { createModeInfo, modeMetadata, modeRandom, SCENARIO_CONFIGS, SURVIVAL_WAVE_SECONDS } from '../configs/modeConfigs.js';
 
 const PHASES = Object.freeze({
@@ -179,10 +180,23 @@ export class RunDirector {
       return fragment;
     });
     this.temp = new THREE.Vector3();
+    this.riftModifier = null;
+    this.riftEvents = new RiftEvents({scene:this.scene,player:this.player,eventBus:this.eventBus,
+      onModifier:(modifier)=>{this.riftModifier=modifier;this.applyAnomalyMovement();},
+      onReward:(reward)=>this.applyRiftReward(reward),
+      canDiscover:(secret,position)=>{
+        const gate=Number.isInteger(secret.gateIndex)?this.arena?.shiftElements?.doors?.[secret.gateIndex]:null;
+        if(gate && gate.states?.[gate.state]?.position?.y>=this.arena.mapConfig.shifts.doors.closedY-.1)return false;
+        const target=secret.point.clone();target.y+=.8;
+        return this.arena?.hasLineOfSight?.(position,target)??true;
+      },
+    });
     this.unsubscribers = [
       this.eventBus?.on?.('enemy:killed', (event) => this.onEnemyKilled(event)),
       this.eventBus?.on?.('player:damaged', (event) => this.onPlayerHit(event)),
       this.eventBus?.on?.('pickup:collected', (event) => this.onPickup(event)),
+      ...['player:dashStarted','player:slideStarted','player:wall-run-started','player:double-jumped','player:wall-jumped','player:traversal-boosted'].map(action=>this.eventBus?.on?.(action,()=>{if(this.running&&!this.pendingUpgrade)this.riftEvents.traversal(action);})),
+
     ].filter(Boolean);
     this.reset();
   }
@@ -191,9 +205,10 @@ export class RunDirector {
     this.modeInfo = modeInfo ?? createModeInfo({ tutorial, difficulty, mapId: this.arena?.mapId });
     this.difficulty = this.modeInfo.difficulty;
     this.tutorial = this.modeInfo.mode === 'tutorial';
+    this.riftProfile = this.tutorial ? null : RIFT_PROFILES[this.arena?.mapId] ?? null;
     this.scenario = SCENARIO_CONFIGS[this.modeInfo.scenarioId] ?? SCENARIO_CONFIGS.classic;
     this.random = this.modeInfo.seed !== null ? modeRandom(this.modeInfo.seed, 'director') : this.defaultRandom;
-    this.maxDurationSeconds = (this.modeInfo.combat && this.modeInfo.mode !== 'survival') ? this.campaignDurationSeconds : Infinity;
+    this.maxDurationSeconds = (this.modeInfo.combat && this.modeInfo.mode !== 'survival') ? this.campaignDurationSeconds + (this.riftProfile ? 120 : 0) : Infinity;
     this.checkpointsCompleted = 0;
     this.wave = 0;
     this.recordEligible = true;
@@ -209,6 +224,7 @@ export class RunDirector {
     this.pendingUpgrade = false;
     this.afterUpgrade = null;
     this.shiftCount = 0;
+    this.riftVaultOpened=false;
     this.intensity = 0.28;
     this.objective = null;
     this.comboTimer = 0;
@@ -225,6 +241,8 @@ export class RunDirector {
     this.objectiveVisual.visible = false;
     for (const fragment of this.fragments) fragment.visible = false;
     this.setAnomaly(null);
+    const riftRandom=this.modeInfo.seed!==null?modeRandom(this.modeInfo.seed,'rift-events'):this.random;
+    this.riftEvents.reset({mapConfig:this.riftProfile?this.arena?.mapConfig:null, combat:this.modeInfo.combat, random:riftRandom});
   }
 
   start() {
@@ -259,7 +277,7 @@ export class RunDirector {
     this.enemySystem.spawn('trooper');
     this.enemySystem.spawn('trooper');
     this.eventBus?.emit?.('director:phase', { phase: this.phase, label: PHASE_LABELS[this.phase] });
-    this.eventBus?.emit?.('director:announcement', { title: this.modeInfo.mode === 'daily' ? this.modeInfo.title : 'ВХОД В НУЛЕВУЮ РЕШЁТКУ', detail: this.modeInfo.scenarioId !== 'classic' ? this.modeInfo.scenarioName + ' // ' + this.modeInfo.scenarioDescription : 'Стабилизируйте узлы. Выживите. Эвакуируйтесь.', duration: 4 });
+    this.eventBus?.emit?.('director:announcement', { title: this.modeInfo.mode === 'daily' ? this.modeInfo.title : (this.riftProfile ? 'ВХОД // '+this.arena.mapConfig.name.toUpperCase() : 'ВХОД В НУЛЕВУЮ РЕШЁТКУ'), detail: this.modeInfo.scenarioId !== 'classic' ? this.modeInfo.scenarioName + ' // ' + this.modeInfo.scenarioDescription : 'Стабилизируйте узлы. Выживите. Эвакуируйтесь.', duration: 4 });
     this.pushHUD(true);
   }
 
@@ -268,6 +286,7 @@ export class RunDirector {
     if (!Number.isFinite(dt) || dt <= 0) return;
     this.matchTime += dt;
     this.phaseTime += dt;
+    this.riftEvents.update(dt);
     if (!this.modeInfo.combat) {
       if (this.modeInfo.mode === 'trial') this.updateTrialCheckpoint();
       if (this.running) {
@@ -486,7 +505,7 @@ export class RunDirector {
   getPhaseStart(phase) {
     const ids = PHASE_CONFIG_IDS[phase] ?? [phase];
     const configured = this.runConfig.phases?.find((entry) => ids.includes(entry.id));
-    if (Number.isFinite(configured?.start)) return Math.max(0, configured.start);
+    if (Number.isFinite(configured?.start)) return Math.max(0, configured.start * (this.riftProfile ? .94 : 1));
     const fallback = GAME_CONFIG.run.phases.find((entry) => ids.includes(entry.id));
     return Number.isFinite(fallback?.start) ? Math.max(0, fallback.start) : 0;
   }
@@ -547,7 +566,8 @@ export class RunDirector {
   beginEscalation() {
     this.phase = PHASES.ESCALATION;
     this.phaseTime = 0;
-    const collect = this.scenario.escalation === 'collect' || (this.scenario.escalation !== 'hold' && this.random() < 0.5);
+    const escalation=this.scenario.escalation ?? this.riftProfile?.escalation;
+    const collect = escalation === 'collect' || (escalation !== 'hold' && this.random() < 0.5);
     if (collect) this.beginCollectObjective();
     else this.setObjective({
       type: 'hold',
@@ -618,7 +638,7 @@ export class RunDirector {
   beginRealityShift(required = false) {
     if (!this.modeInfo.combat || this.shift || this.pendingUpgrade) return;
     const candidates = ANOMALIES.filter((anomaly) => anomaly.id !== this.currentAnomaly?.id);
-    const preferred = required ? SCENARIO_CONFIGS[this.modeInfo.scenarioId]?.requiredAnomaly : null;
+    const preferred = required ? (SCENARIO_CONFIGS[this.modeInfo.scenarioId]?.requiredAnomaly ?? this.riftProfile?.requiredAnomaly) : this.riftProfile && !this.riftVaultOpened ? 'supply' : null;
     const anomaly = candidates.find((candidate) => candidate.id === preferred) ?? candidates[Math.floor(this.random() * candidates.length)];
     this.shift = { stage: 'warning', remaining: 5, anomaly, required };
     this.arena?.beginShift?.(anomaly.id);
@@ -628,7 +648,7 @@ export class RunDirector {
 
   scheduleNextAmbientShift(anchor = this.matchTime) {
     const from = Number.isFinite(anchor) ? Math.max(0, anchor) : 0;
-    this.nextAmbientShift = from + AMBIENT_SHIFT_DELAY + this.random() * AMBIENT_SHIFT_JITTER;
+    this.nextAmbientShift = from + (this.riftProfile?55:AMBIENT_SHIFT_DELAY) + this.random() * AMBIENT_SHIFT_JITTER;
     return this.nextAmbientShift;
   }
 
@@ -672,6 +692,7 @@ export class RunDirector {
       this.shiftCount += 1;
       this.eventBus?.emit?.('director:shift-applied', { anomaly, count: this.shiftCount });
       if (anomaly.id === 'supply') {
+        this.riftVaultOpened=true;
         const supply = this.getObjectivePoint(4);
         this.enemySystem.spawnPickup?.(supply, true);
         this.enemySystem.spawnPickup?.(supply.clone().add(new THREE.Vector3(1, 0, 1)), true);
@@ -688,16 +709,33 @@ export class RunDirector {
 
   setAnomaly(anomaly) {
     this.currentAnomaly = anomaly;
-    this.player.setAnomaly?.(anomaly ? {
-      id: anomaly.id,
-      gravityScale: anomaly.gravityScale,
-      speedScale: anomaly.speedScale,
-      dashScale: anomaly.dashScale ?? 1,
-    } : null);
+    this.applyAnomalyMovement();
     if (this.weaponSystem?.modifiers) {
       this.weaponSystem.modifiers.railAnomalyMultiplier = anomaly?.railDamage ?? 1;
     }
   }
+
+  applyAnomalyMovement() {
+    const anomaly=this.currentAnomaly,rift=this.riftModifier;
+    this.player.setAnomaly?.(anomaly||rift?{
+      id:anomaly?.id??'rift-event',
+      gravityScale:Math.max(.4,(anomaly?.gravityScale??1)*(rift?.gravityScale??1)),
+      speedScale:Math.min(1.38,(anomaly?.speedScale??1)*(rift?.speedScale??1)),
+      dashScale:Math.max(.5,(anomaly?.dashScale??1)*(rift?.dashScale??1)),
+    }:null);
+  }
+
+  applyRiftReward(reward){
+    if(!this.running||!this.modeInfo.combat||!this.riftProfile)return;
+    if(reward==='health'||reward==='secret')this.player.heal?.(reward==='secret'?18:12);
+    if(reward==='armor'||reward==='secret')this.player.addArmor?.(reward==='secret'?12:16);
+    if(['ammo','secret','combo'].includes(reward))this.weaponSystem.addAmmo?.(reward==='secret'?24:reward==='combo'?8:20);
+    if(reward==='secret'||reward==='combo')this.stats.score+=reward==='secret'?350:120;
+  }
+
+  suspendRiftEvents(){this.riftEvents?.suspend();}
+  resumeRiftEvents(){this.riftEvents?.resume();}
+  stopRiftEvents(){this.riftEvents?.stop();if(this.riftProfile)this.setAnomaly(null);}
 
   requestUpgrade(title, after = null) {
     if (this.pendingUpgrade) return;
@@ -728,18 +766,18 @@ export class RunDirector {
     this.phaseTime = 0;
     this.scheduleNextAmbientShift();
     const position = this.getObjectivePoint(2);
-    this.enemySystem.spawn('warden', position);
-    this.enemySystem.spawn('hunter');
+    this.enemySystem.spawn(this.riftProfile?.boss ?? 'warden', position);
+    this.enemySystem.spawn(this.riftProfile?.regular[0] ?? 'hunter');
     this.setObjective({
       type: 'boss',
-      title: 'УНИЧТОЖИТЬ СТРАЖА РАЗЛОМА',
+      title: this.riftProfile ? 'ЭЛИТНАЯ ЦЕЛЬ // '+this.riftProfile.bossName.toUpperCase() : 'УНИЧТОЖИТЬ СТРАЖА РАЗЛОМА',
       detail: 'Разрушьте фазовый щит и переживите специальные атаки',
       duration: 1,
       radius: 5,
       position,
     });
     this.eventBus?.emit?.('director:phase', { phase: this.phase, label: PHASE_LABELS[this.phase] });
-    this.eventBus?.emit?.('director:announcement', { title: 'СТРАЖ РАЗЛОМА', detail: 'Элитная сигнатура // несколько фаз поведения', duration: 4 });
+    this.eventBus?.emit?.('director:announcement', { title: this.riftProfile?.bossName.toUpperCase() ?? 'СТРАЖ РАЗЛОМА', detail: 'Элитная сигнатура // несколько фаз поведения', duration: 4 });
   }
 
   updateSpawning(dt) {
@@ -760,10 +798,10 @@ export class RunDirector {
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0 || this.enemySystem.activeCount >= cap) return;
     const hunterChance = this.phase === PHASES.RECON ? 0.08 : this.phase === PHASES.ESCALATION ? 0.28 : 0.38;
-    const type = this.random() < hunterChance ? 'hunter' : 'trooper';
+    const type = this.riftProfile && this.random()<.54 ? this.riftProfile.regular[Math.floor(this.random()*this.riftProfile.regular.length)] : this.random() < hunterChance ? 'hunter' : 'trooper';
     this.enemySystem.spawn(type);
     if (this.intensity > 0.75 && this.enemySystem.activeCount < cap - 1 && this.random() < 0.35) this.enemySystem.spawn('trooper');
-    const baseInterval = THREE.MathUtils.lerp(5.2, 2.2, THREE.MathUtils.clamp(this.intensity, 0, 1));
+    const baseInterval = THREE.MathUtils.lerp(this.riftProfile?4.5:5.2, this.riftProfile?1.9:2.2, THREE.MathUtils.clamp(this.intensity, 0, 1));
     this.spawnTimer = baseInterval * (0.82 + this.random() * 0.5);
   }
 
@@ -882,6 +920,7 @@ export class RunDirector {
       objectiveDetail: this.objective?.detail ?? '',
       progress: this.objective?.progress ?? 0,
       anomaly: this.currentAnomaly?.name ?? 'СТАБИЛЬНАЯ РЕАЛЬНОСТЬ',
+      rift: this.riftEvents.snapshot(),
       dash: dash.progress ?? dash.ready ?? 1,
       upgrades: this.upgradeSystem.getActive(),
       score: this.stats.score,
@@ -912,6 +951,7 @@ export class RunDirector {
       xp: this.stats.experience,
       score: this.stats.score,
       objectives: this.stats.objectives,
+      ...(this.riftProfile?{rift: this.riftEvents.snapshot()}:{}),
       difficulty: this.difficulty,
       bestStyleRank: momentum.bestRank ?? 'D',
       peakMomentum: Number.isFinite(Number(momentum.peakMomentum)) ? Number(momentum.peakMomentum) : 0,
@@ -924,6 +964,7 @@ export class RunDirector {
   end(victory, cause = null) {
     if (!this.running) return;
     this.running = false;
+    this.stopRiftEvents();
     this.phase = PHASES.COMPLETE;
     this.pendingTransition = null;
     this.objectiveVisual.visible = false;
@@ -971,6 +1012,8 @@ export class RunDirector {
 
   dispose() {
     this.running = false;
+    this.stopRiftEvents();
+    this.riftEvents?.dispose();
     for (const unsubscribe of this.unsubscribers) unsubscribe?.();
     this.unsubscribers.length = 0;
     this.afterUpgrade = null;

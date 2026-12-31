@@ -6,6 +6,7 @@ import { DEFAULT_MAP_ID, resolveMapConfig } from '../configs/mapConfigs.js';
 import { ARENA_COLLISION_GROUP } from './Arena.js';
 
 const HALF_SIZE = new CANNON.Vec3(0.55, 0.8, 0.55);
+const CRATE_HALF = new CANNON.Vec3(.43,.43,.43);
 const COLOR = 0xffa837;
 const WARNING_COLOR = 0xff493f;
 
@@ -22,6 +23,7 @@ export class ExplosivePropSystem {
     this.reducedMotion = Boolean(reducedMotion);
     this.disposed = false;
     this.props = [];
+    this.breakables=[];
     this.byBody = new Map();
     this.direction = new THREE.Vector3();
     this.group = new THREE.Group();
@@ -32,6 +34,9 @@ export class ExplosivePropSystem {
     this.ringGeometry = new THREE.TorusGeometry(1, 0.025, 4, 48);
     this.shellMaterial = new THREE.MeshStandardMaterial({ color: 0x4b5560, metalness: 0.45, roughness: 0.4, vertexColors:true });
     this.trimMaterial = new THREE.MeshStandardMaterial({ color: COLOR, metalness: 0.35, roughness: 0.5, vertexColors:true });
+    this.crateMaterial = new THREE.MeshStandardMaterial({ color:0x435769, roughness:.58, metalness:.26, vertexColors:true });
+    this.glassMaterial = new THREE.MeshStandardMaterial({ color:0x5698b2, emissive:0x15344a, emissiveIntensity:.42, roughness:.28, metalness:.28, vertexColors:true });
+    this.crateTrim = new THREE.MeshStandardMaterial({color:0x9aafbd, roughness:.42, metalness:.46, vertexColors:true});
     this.setMap(mapConfig ?? map);
   }
 
@@ -81,7 +86,35 @@ export class ExplosivePropSystem {
       this.byBody.set(body, prop);
       this.group.add(visual);
     }
+    for(const config of this.mapConfig.rift?.breakables??[]) this._makeBreakable(config);
     this.reset();
+  }
+
+  _makeBreakable(config) {
+    if(!Array.isArray(config.position)||config.position.length!==3||!config.position.every(Number.isFinite))return;
+    const position=new THREE.Vector3().fromArray(config.position);position.y+=CRATE_HALF.y;
+    const visual=new THREE.Group();visual.name=`RIFT_BREAKABLE_${config.id}`;visual.position.copy(position);
+    visual.userData.breakable=true;
+    const glass=config.kind==='glass';
+    const base=new THREE.Mesh(this.geometry,glass?this.glassMaterial:this.crateMaterial);
+    base.scale.set(.80,.80,.80);visual.add(base);
+    // Protective frame remains entirely within the collider envelope.
+    for(const side of [-1,1]){
+      const cap=new THREE.Mesh(this.geometry,this.crateTrim);cap.scale.set(.86,.12,.86);cap.position.y=side*.37;visual.add(cap);
+      const strap=new THREE.Mesh(this.geometry,this.crateTrim);strap.scale.set(.10,.65,.82);strap.position.x=side*.37;visual.add(strap);
+    }
+    const body=new CANNON.Body({mass:0,shape:new CANNON.Box(CRATE_HALF.clone()),
+      position:new CANNON.Vec3(position.x,position.y,position.z),collisionFilterGroup:ARENA_COLLISION_GROUP,collisionFilterMask:-1});
+    const prop={id:config.id,position,visual,body,decorative:true,kind:glass?'glass':'crate',
+      color:glass?0x90d6f5:0x8fa4b5,maxHealth:glass?8:18,health:0,state:'idle',remaining:0};
+    this.breakables.push(prop);this.byBody.set(body,prop);this.group.add(visual);
+  }
+
+  _shatter(prop){
+    prop.state='spent';prop.visual.visible=false;
+    if(prop.body.world===this.world)this.world.removeBody(prop.body);
+    // Cosmetic debris only: no blast, score, chain reaction or player damage.
+    this.eventBus?.emit?.('arena:prop-shattered',{id:prop.id,kind:prop.kind,position:prop.position.clone(),color:prop.color});
   }
 
   damageBody(body, amount) {
@@ -89,6 +122,7 @@ export class ExplosivePropSystem {
     if (this.disposed || !prop || prop.state !== 'idle' || !Number.isFinite(amount) || amount <= 0) return false;
     prop.health = Math.max(0, prop.health - amount);
     if (prop.health === 0) {
+      if(prop.decorative){this._shatter(prop);return true;}
       prop.state = 'armed';
       prop.remaining = prop.fuse;
       this._visual(prop);
@@ -100,7 +134,7 @@ export class ExplosivePropSystem {
   damageInRadius(position, radius, damage) {
     if (this.disposed || !(radius > 0) || !Number.isFinite(damage) || damage <= 0) return 0;
     let hits = 0;
-    for (const prop of this.props) {
+    for (const prop of [...this.props,...this.breakables]) {
       if (prop.state !== 'idle') continue;
       const distance = prop.position.distanceTo(position);
       if (distance > radius) continue;
@@ -156,6 +190,7 @@ export class ExplosivePropSystem {
   }
 
   _visual(prop) {
+    if(prop.decorative)return;
     const armed = prop.state === 'armed';
     prop.ring.visible = armed;
     prop.coreMaterial.color.setHex(armed ? WARNING_COLOR : COLOR);
@@ -172,7 +207,7 @@ export class ExplosivePropSystem {
 
   reset() {
     if (this.disposed) return;
-    for (const prop of this.props) {
+    for (const prop of [...this.props,...this.breakables]) {
       prop.state = 'idle';
       prop.health = prop.maxHealth;
       prop.remaining = 0;
@@ -188,8 +223,9 @@ export class ExplosivePropSystem {
       prop.coreMaterial.dispose();
       prop.ringMaterial.dispose();
     }
+    for(const prop of this.breakables) if(prop.body.world===this.world)this.world.removeBody(prop.body);
     this.group.clear();
-    this.props.length = 0;
+    this.props.length = 0;this.breakables.length=0;
     this.byBody.clear();
   }
 
@@ -201,6 +237,7 @@ export class ExplosivePropSystem {
     this.ringGeometry.dispose();
     this.shellMaterial.dispose();
     this.trimMaterial.dispose();
+    this.crateMaterial.dispose();this.glassMaterial.dispose();this.crateTrim.dispose();
     this.scene.remove(this.group);
     this.disposed = true;
   }

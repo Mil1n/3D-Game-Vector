@@ -600,18 +600,18 @@ export class Arena {
     const config = this.mapConfig.shifts.doors;
     for (let index = 0; index < config.count; index += 1) {
       const angle = (index + (config.angleOffset ?? 0)) / config.count * TAU;
-      const closed = new THREE.Vector3(Math.cos(angle) * config.radius, config.closedY, Math.sin(angle) * config.radius);
+      const entry=config.entries?.[index];
+      const closed = entry?.position ? new THREE.Vector3().fromArray(entry.position) : new THREE.Vector3(Math.cos(angle) * config.radius, config.closedY, Math.sin(angle) * config.radius);
       const open = closed.clone();
       open.y = config.openY;
       const mesh = new THREE.Mesh(this.geometries.box, this.materials.door);
       mesh.name = `SHIFT_GATE_${index}`;
       mesh.scale.fromArray(config.size);
-      mesh.rotation.y = -angle - Math.PI / 2;
+      mesh.rotation.y = entry?.rotationY ?? -angle - Math.PI / 2;
       mesh.castShadow = true;
       this.root.add(mesh);
-      const states = index % 2
-        ? [{ position: closed }, { position: open }]
-        : [{ position: open }, { position: closed }];
+      const startsOpen = entry ? entry.startOpen : index % 2 === 0;
+      const states = startsOpen ? [{ position: open }, { position: closed }] : [{ position: closed }, { position: open }];
       const body = this._createBoxBody(
         `shift-door-${index}`,
         new THREE.Vector3().fromArray(config.size),
@@ -637,10 +637,11 @@ export class Arena {
       const angle = index / count * TAU + config.angleOffset;
       const radial = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
       const tangent = new THREE.Vector3(-radial.z, 0, radial.x);
-      const origin = radial.clone().multiplyScalar(config.radii[index % config.radii.length]);
-      origin.y = index % config.elevatedEvery === 0 ? config.elevatedY : config.baseY;
-      const alternate = origin.clone().addScaledVector(tangent, index % 2 ? config.tangentDistance : -config.tangentDistance);
-      const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -angle - Math.PI / 2, 0));
+      const entry=config.entries?.[index];
+      const origin = entry?.position ? new THREE.Vector3().fromArray(entry.position) : radial.clone().multiplyScalar(config.radii[index % config.radii.length]);
+      if(!entry) origin.y = index % config.elevatedEvery === 0 ? config.elevatedY : config.baseY;
+      const alternate = entry?.alternate ? new THREE.Vector3().fromArray(entry.alternate) : origin.clone().addScaledVector(tangent, index % 2 ? config.tangentDistance : -config.tangentDistance);
+      const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, entry?.rotationY ?? -angle - Math.PI / 2, 0));
       const scale = new THREE.Vector3().fromArray(config.size);
       const states = [{ position: origin, quaternion, scale }, { position: alternate, quaternion, scale }];
       const body = this._createBoxBody(
@@ -1061,7 +1062,7 @@ export class Arena {
     if (!this.enemySpawnPoints.length) return new THREE.Vector3(0, 0.05, -35);
     const player = asThreeVector(playerPosition);
     const forward = asThreeVector(cameraForward, new THREE.Vector3(0, 0, -1)).setY(0).normalize();
-    const candidates = this.enemySpawnPoints.map((position, index) => {
+    let candidates = this.enemySpawnPoints.map((position, index) => {
       const toSpawn = position.clone().sub(player);
       const distanceSq = toSpawn.lengthSq();
       const viewDot = toSpawn.setY(0).normalize().dot(forward);
@@ -1072,7 +1073,15 @@ export class Arena {
       return { position, index, distanceSq, viewDot, visible };
     }).filter((candidate) => candidate.distanceSq > 15 * 15);
 
+    if(this.mapConfig.rift){
+      const nearby=candidates.filter(candidate=>candidate.distanceSq<=52*52 && Math.abs(candidate.position.y-player.y)<9);
+      if(nearby.length)candidates=nearby;
+    }
     candidates.sort((a, b) => {
+      if(this.mapConfig.rift){
+        const score=c=>(c.visible?-1000:0)-c.viewDot*55-Math.abs(Math.sqrt(c.distanceSq)-32)*3;
+        return score(b)-score(a);
+      }
       const scoreA = (a.visible ? -1000 : 0) - a.viewDot * 140 + Math.min(a.distanceSq, 3600) * 0.08;
       const scoreB = (b.visible ? -1000 : 0) - b.viewDot * 140 + Math.min(b.distanceSq, 3600) * 0.08;
       return scoreB - scoreA;
@@ -1141,14 +1150,16 @@ export class Arena {
       destination = this.waypoints[(startIndex + 4 + (this._spawnCursor++ % 5)) % this.waypoints.length].position.clone();
     }
     if (normalizedMode !== 'flank' && normalizedMode !== 'retreat'
+      && (!this.mapConfig.rift || Math.abs(origin.y-destination.y)<1.4)
       && this.hasLineOfSight(origin.clone().add(UP), destination.clone().add(UP))) {
       return destination;
     }
 
     const enabledNodes = this.waypoints.filter((node) => node.enabled);
     if (!enabledNodes.length) return destination;
+    const metric=(p,q)=> p.distanceToSquared(q)+(this.mapConfig.rift?4*(p.y-q.y)**2:0);
     const nearest = (point) => enabledNodes.reduce((best, node) => (
-      node.position.distanceToSquared(point) < best.position.distanceToSquared(point) ? node : best
+      metric(node.position,point) < metric(best.position,point) ? node : best
     ), enabledNodes[0]);
     const start = nearest(origin);
     let goal = nearest(destination);

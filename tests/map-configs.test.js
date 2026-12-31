@@ -11,6 +11,7 @@ import {
   resolveMapId,
 } from '../src/configs/mapConfigs.js';
 import { Arena } from '../src/world/Arena.js';
+import { PlayerController } from '../src/player/PlayerController.js';
 
 const previousBounds = {
   'null-grid': 46,
@@ -33,9 +34,9 @@ function insideFootprint(map, point, margin = 0) {
   return Math.hypot(x, z) <= innerBoundary - margin;
 }
 
-test('map catalog exposes three immutable canonical variants and legacy aliases', () => {
+test('map catalog exposes seven immutable canonical variants and legacy aliases', () => {
   assert.equal(DEFAULT_MAP_ID, 'null-grid');
-  assert.deepEqual(MAP_ORDER, ['null-grid', 'sky-foundry', 'sunken-relay']);
+  assert.deepEqual(MAP_ORDER, ['null-grid', 'sky-foundry', 'sunken-relay','night-district','iron-foundry','frost-station','orbital-rift']);
   assert.deepEqual(Object.keys(MAP_CONFIGS), MAP_ORDER);
   assert.equal(resolveMapId('null-lattice'), 'null-grid');
   assert.equal(resolveMapId('zenith-forge'), 'sky-foundry');
@@ -137,8 +138,8 @@ test('map catalog exposes three immutable canonical variants and legacy aliases'
 test('expanded layouts keep spawns, objectives and material roles inside logical geometry', () => {
   for (const id of MAP_ORDER) {
     const map = MAP_CONFIGS[id];
-    const growth = map.bounds.radius / previousBounds[id];
-    assert.ok(growth >= 1.25 && growth <= 1.35, `${id} footprint should grow by 25-35%`);
+    if(!map.rift){const growth = map.bounds.radius / previousBounds[id];
+    assert.ok(growth >= 1.25 && growth <= 1.35, `${id} footprint should grow by 25-35%`);}else assert.ok(map.rift.area>=124*100*1.85);
 
     for (const point of map.spawns.player) {
       assert.ok(insideFootprint(map, point, 1), `${id} player spawn must stay inside its boundary`);
@@ -257,4 +258,61 @@ test('movement bounds and surface queries follow each map physical footprint', (
     currentY: 1,
   }) + 1.1) < 1e-4, 'disc foundation collider should be upright and match the visible floor');
   arena.dispose();
+});
+
+test('RIFTWORLDS: distinct large layouts have connected navigation, supported waypoints and safe props through both phases', () => {
+  for (const id of MAP_ORDER.slice(3)) {
+    const m=MAP_CONFIGS[id];
+    const arena=new Arena({scene:new THREE.Scene(),mapId:id}).build(new CANNON.World());
+    assert.ok(m.rift.area>=23000);
+    assert.ok(m.rift.districts.length>=6);
+    assert.equal(m.rift.roofCount,2);
+    assert.ok(arena.waypoints.filter(n=>n.position.y>3).length>=16, id+' upper levels are actually represented');
+    const adjacency=new Map(arena.waypoints.map(n=>[n.id,[]]));
+    for(const {a,b} of arena.navigationEdges){assert.ok(adjacency.has(a)&&adjacency.has(b));adjacency.get(a).push(b);adjacency.get(b).push(a);}
+    const queue=[arena.waypoints[0].id],seen=new Set(queue);
+    while(queue.length){for(const node of adjacency.get(queue.shift()))if(!seen.has(node)){seen.add(node);queue.push(node);}}
+    assert.equal(seen.size,arena.waypoints.length,id+' connected graph');
+    for(let phase=0;phase<2;phase++){
+      for(const point of [...arena.spawnPoints,...arena.enemySpawnPoints,...arena.waypoints.map(n=>n.position)]){
+        const y=arena.getSurfaceHeight(point,{currentY:point.y,above:1.55,below:2.5});
+        assert.ok(y!==null&&Math.abs(point.y-y-1.05)<.35,id+' valid supported route/spawn '+point.toArray());
+      }
+      for(const b of m.rift.breakables){
+        const v=new THREE.Vector3().fromArray(b.position).add(new THREE.Vector3(0,1,0));
+        assert.ok(Math.abs(arena.getSurfaceHeight(v,{currentY:1,above:1,below:2}))<.03,id+' breakable support');
+        for(let i=0;i<16;i++){
+          const dir=new THREE.Vector3(Math.sin(i*Math.PI/8),0,Math.cos(i*Math.PI/8));
+          assert.equal(arena.raycastWorld(v,dir,1.3).hit,false,id+' breakable clearance');
+        }
+      }
+      const secret=m.rift.secrets[0],center=new THREE.Vector3().fromArray(secret.position);
+      const outside=center.clone().add(new THREE.Vector3(0,1,8));
+      const entering=arena.raycastWorld(outside,new THREE.Vector3(0,0,-1),7);
+      assert.equal(entering.hit,phase===0,id+' vault gate must physically block when closed and permit entry when open');
+      arena.applyShift('all');
+    }
+    arena.dispose();
+  }
+});
+
+test('all sixteen RIFTWORLDS roof ramps physically support sustained forward walking',()=>{
+  const input={isDown:a=>a==='forward',wasPressed:()=>false,getAxis:(n,p)=>Number(p==='forward')-Number(n==='forward'),consumeLook:()=>({x:0,y:0})};
+  for(const id of MAP_ORDER.slice(3)){
+    const map=MAP_CONFIGS[id],world=new CANNON.World({gravity:new CANNON.Vec3(0,-22,0)}),arena=new Arena({scene:new THREE.Scene(),mapId:id}).build(world);
+    for(const roof of map.geometryBoxes.filter(b=>b.role==='surface'&&!b.rotation)) for(const side of [-1,1]){
+      const foot=arena.waypoints.find(n=>n.id===roof.name+'_'+side+'_0');
+      assert.ok(foot,id+' roof ramp reachable');
+      const p=new PlayerController({world,spawn:foot.position.clone().add(new THREE.Vector3(0,0,side*1.5))});
+      p.setLook(side>0?0:Math.PI,0);
+      for(let i=0;i<420;i++){
+        p.fixedUpdate(input,1/60);world.step(1/60);
+        if(side*(p.position.z-roof.position[2])<0)break;
+      }
+      assert.ok(Math.abs(p.position.z-roof.position[2])<.25,id+'/'+roof.name+' ramp approach reached');
+      assert.ok(Math.abs(p.position.y-(roof.position[1]+.5+.9))<.2,id+'/'+roof.name+' walkable deck');
+      p.dispose();
+    }
+    arena.dispose();
+  }
 });

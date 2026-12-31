@@ -544,3 +544,32 @@ test('v2 results use trial time and actual objective telemetry', () => {
   assert.match(markup,/data-action="restart"/);
   assert.doesNotMatch(markup,/Три фазовых узла/);
 });
+
+test('RIFTWORLDS map catalogue retains classic worlds and emits the chosen location', () => {
+  const ui=Object.create(UIManager.prototype);
+  ui._ensureInit=ui._hideWarning=ui._hideHud=ui._syncMenuSelection=()=>{};
+  ui._readSettings=()=>{ui.settings={gameplay:{difficulty:'normal'}}};
+  ui.mapId='night-district';ui.selectedMode='run';
+  let markup;
+  ui._showScreen=value=>{markup=value};
+  ui.showMainMenu({stats:{},progression:{}});
+  for(const id of ['night-district','iron-foundry','frost-station','orbital-rift','null-grid','sunken-relay','sky-foundry']){
+    assert.match(markup,new RegExp(`data-action="map" data-value="${id}"`));
+  }
+  assert.match(markup,/CLASSIC/);assert.match(markup,/RIFTWORLDS/);
+  const events=[];ui._emit=(...args)=>events.push(args);ui._startSelection();
+  assert.equal(events.at(-1)[1].mapId,'night-district');
+});
+
+test('parkour and rift HUD is optional, clears, and reports the active run state',()=>{
+  const ui=Object.create(UIManager.prototype);
+  const parkour={},rift={};const text={};
+  ui.root={querySelector:s=>s.includes('parkour')?parkour:rift};
+  ui.settings={controls:{bindings:{jump:'Space'}}};ui._setText=(k,v)=>text[k]=v;
+  ui._renderRiftHUD({parkourEnabled:true,wallRunning:true,wallRunRemaining:.5,rift:{eventName:'Разлом',remaining:3,discovered:1,total:2,district:'Квартал',combo:'серия'}});
+  assert.equal(parkour.hidden,false);assert.equal(rift.hidden,false);
+  assert.match(text['parkour-label'],/БЕГ ПО СТЕНЕ/);
+  assert.match(text['rift-title'],/Разлом · 3 с/);assert.match(text['rift-district'],/1\/2/);
+  ui._renderRiftHUD({parkourEnabled:false,doubleJumpAvailable:true,rift:null});
+  assert.equal(parkour.hidden,true);assert.equal(rift.hidden,true);
+});
