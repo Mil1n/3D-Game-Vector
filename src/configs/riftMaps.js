@@ -9,6 +9,23 @@ const ramp=(name,x,z,w,length,top,sign)=>{
 const palette=(foundation,floor,elevated,trim,structure,cover,door,spire,objective)=>({
   foundation,floor,elevated,trim,trimEmissive:trim,structure,cover,coverEmissive:cover,bridge:trim,bridgeEmissive:trim,door,doorEmissive:door,spire,spireEmissive:spire,objective,objectiveEmissive:objective,hologram:trim,hologramEmissive:trim
 });
+// South-wing rooms replace solid blocks at their existing footprints. Two
+// opposite 5m portals, thick walls, and a real roof preserve clearance while
+// turning the old obstruction into an indoor route.
+const indoorNames = new Set(['NEON_HOTEL','MARKET_BAY','FURNACE_A','FURNACE_B','MED_BAY','ANTENNA_HOUSE','AIRLOCK','COMMS_STACK']);
+function indoor([name,x,z,w,d,height]) {
+  const door=5, thickness=.7, wing=(w-door)/2;
+  const wall=(suffix,a,b,c,e,h)=>box(name+'_'+suffix,a,b,c,e,h);
+  const ceiling={...deck(name+'_CEILING',x,z,w,d,height),role:'ceiling'};
+  return [wall('WEST',x-w/2+thickness/2,z,thickness,d,height-1),
+    wall('EAST',x+w/2-thickness/2,z,thickness,d,height-1),
+    ...[-1,1].flatMap(sign=>[-1,1].map(side=>wall((sign<0?'N':'S')+(side<0?'W':'E'),
+      x+side*(door/2+wing/2),z+sign*(d/2-thickness/2),wing,thickness,height-1))),
+    ceiling,
+    // Side benches are low cover, leaving the central passage entirely clear.
+    box(name+'_BENCH',x-w/2+2,z,1.3,Math.min(d-3,4),.9,'cover')
+  ];
+}
 const layouts=[
   {id:'night-district',name:'Ночной район',shortName:'НОЧНОЙ РАЙОН',description:'Неоновый квартал: проулки, крыши, подземный переход и закрытые дворы.',w:168,d:142,theme:'neon',sectors:['NEON','TRANSIT','MARKET','ROOFS','UNDERPASS','VAULT'],p:palette(0x15243a,0x354763,0x7183a6,0x378fa7,0x3e456c,0x63517d,0xab6443,0x775da5,0xcba74d),
    roofs:[['TRANSIT_TUNNEL',-34,-20,22,28,5,1],['MARKET_SKYWAY',34,-20,22,28,5,-1]],
@@ -32,14 +49,25 @@ function makeMap(l){
   const {w,d,id}=l, hw=w/2,hd=d/2,geom=[
     box('NORTH_WALL',0,-hd,w,1,7,'boundary'),box('SOUTH_WALL',0,hd,w,1,7,'boundary'),
     box('WEST_WALL',-hw,0,1,d,7,'boundary'),box('EAST_WALL',hw,0,1,d,7,'boundary'),
-    ...l.boxes.map(a=>box(...a)),
+    ...l.boxes.flatMap(a=>indoorNames.has(a[0])?indoor(a):[box(...a)]),
   ];
   const rampNodes=[];
+  const interiors=l.boxes.filter(a=>indoorNames.has(a[0])).map(([name,x,z,w,d,h])=>({id:name,position:[x,0,z],size:[w,h,d],doorWidth:5}));
+  const platforms=l.roofs.map(([name,x,z,width,depth,top],i)=>({
+    id:id+'-lift-'+i, name:'Подъёмник '+(i+1), size:[5,.55,6],
+    position:[x+(i===0?-1:1)*(width/2+2.5),0,z],
+    topY:top, travelSeconds:top/1.35, dwellSeconds:2.5, startOffset:i*1.1
+  }));
   for(const [name,x,z,width,depth,top,side] of l.roofs){
     geom.push(deck(name,x,z,width,depth,top));
     // corner columns leave a walkable undercroft, and each roof has ramps
     // both ends. Two short spans at an accessible incline.
     for(const dx of [-1,1]) for(const dz of [-1,1])geom.push(box(name+'_COLUMN_'+dx+'_'+dz,x+dx*(width/2-1.6),z+dz*(depth/2-1.6),1.5,1.5,top-1,'support'));
+    // Partial inner walls create two covered alcoves without sealing the
+    // undercroft or interfering with the north/south ramps. The open span
+    // between them is an alternate route directly beneath the roof deck.
+    const inner=x-Math.sign(x)*(width/2-3);
+    for(const side of [-1,1])geom.push(box(name+'_UNDERCROFT_'+side,inner,z+side*5.7,.65,5,top-1,'structure'));
     const length=top*3.1;
     for(const s of [-1,1]){
       const zz=z+s*(depth/2+length/2);
@@ -54,6 +82,7 @@ function makeMap(l){
   }
   const [sx,sz]=l.secret, gate=[sx,2,sz+5.5];
   geom.push(box('VAULT_REAR',sx,sz-6,13,1,4.6),box('VAULT_LEFT',sx-6,sz,1,12,4.6),box('VAULT_RIGHT',sx+6,sz,1,12,4.6),box('VAULT_FRONT_LEFT',sx-4.9,sz+5.5,2.4,1,4.6),box('VAULT_FRONT_RIGHT',sx+4.9,sz+5.5,2.4,1,4.6));
+  geom.push({...deck('VAULT_CEILING',sx,sz,13,13,5.6),role:'ceiling'});
   const secretCenter=[sx,0,sz];
   const bridgeTop=Math.min(...l.roofs.map(r=>r[5]));
   // A pair of retractable raised links between the upper routes, with a
@@ -78,6 +107,7 @@ function makeMap(l){
   const blocked=(x,z,margin=1.2)=>{
     if(breakables.some(b=>Math.abs(x-b.position[0])<1.6+margin&&Math.abs(z-b.position[2])<1.6+margin))return true;
     if(Math.hypot(x,z)<6)return true;
+    if(platforms.some(p=>Math.abs(x-p.position[0])<p.size[0]/2+margin&&Math.abs(z-p.position[2])<p.size[2]/2+margin))return true;
     if(geom.some(b=>b.wall&&Math.abs(x-b.position[0])<b.size[0]/2+margin&&Math.abs(z-b.position[2])<b.size[2]/2+margin))return true;
     // Ground navigation avoids descending under ramps at their contact
     // region; upper paths are represented explicitly below.
@@ -105,6 +135,19 @@ function makeMap(l){
     for(const g of candidates){const dx=foot[0]-g.p[0],dz=foot[2]-g.p[2],dist=Math.hypot(dx,dz);const near=[foot[0]-dx/Math.max(1,dist)*3,1.05,foot[2]-dz/Math.max(1,dist)*3];if(segment(g.p,near)){link(g.key,r.name+'_0','ramp');break;}}
     const roof=add(r.roof+'_CENTER',[r.x,r.top+1.05,r.z]);link(roof,last,'roof');
   }
+  // Explicitly connect each portal and indoor center to the open graph,
+  // even where the coarse nine-metre sampling misses a narrow doorway.
+  for(const room of interiors){
+    const [x,,z]=room.position,half=room.size[2]/2;
+    const center=add(room.id+'_INDOOR',[x,1.05,z]);
+    for(const sign of [-1,1]){
+      const door=[x,1.05,z+sign*(half+1.6)],key=add(room.id+'_PORTAL_'+sign,door);
+      if(segment([x,1.05,z],door))link(center,key,'interior');
+      for(const g of grid.filter(g=>Math.hypot(g.p[0]-door[0],g.p[2]-door[2])<15).sort((a,b)=>Math.hypot(a.p[0]-door[0],a.p[2]-door[2])-Math.hypot(b.p[0]-door[0],b.p[2]-door[2])).slice(0,8)){
+        if(segment(door,g.p)){link(key,g.key,'interior');break;}
+      }
+    }
+  }
   // Choose spawns from the largest actual ground component; unreachable
   // little spaces are not used by enemy navigation. Roof nodes stay linked.
   const neighbours=new Map(nav.nodes.map(n=>[n.id,[]]));for(const [a,b] of nav.edges){neighbours.get(a).push(b);neighbours.get(b).push(a);}
@@ -124,6 +167,6 @@ function makeMap(l){
     central:{position:[0,0],dais:{radius:4.2,bottomRadius:5,height:.9,y:.45},core:{topRadius:1.1,bottomRadius:2,colliderRadius:1.5,height:l.core,y:l.core/2+.9},halos:{count:4,startRadius:2,startY:3,radiusStep:.65,yStep:1.7},objectives:objectives.map(position=>({position,y:position[1]}))},
     shifts,traversal:{launchPads:[launch],speedBoosters:[boost]},hazards:{zones:hazardZones},explosives:[{id:id+'-cell-a',position:[-hw+16,0,hd-23]},{id:id+'-cell-b',position:[hw-17,0,-hd+18]},{id:id+'-cell-c',position:[0,0,-hd+10]}],
     spawns:{player,enemyPoints,enemyBands:[]},navigation:nav,
-    rift:{atmosphere:l.theme,breakables,districts:l.sectors.map((name,i)=>({name,id:name.toLowerCase(),position:[Math.cos(i*Math.PI*2/l.sectors.length)*36,0,Math.sin(i*Math.PI*2/l.sectors.length)*36]})),secrets:[{id:id+'-vault',name:'Скрытый архив',position:secretCenter,radius:4,gateIndex:0}],area:w*d,roofCount:l.roofs.length}}
+    rift:{atmosphere:l.theme,platforms,interiors,undercrofts:l.roofs.map(([name,x,z])=>({id:name+'-undercroft',position:[x,0,z]})),breakables,districts:l.sectors.map((name,i)=>({name,id:name.toLowerCase(),position:[Math.cos(i*Math.PI*2/l.sectors.length)*36,0,Math.sin(i*Math.PI*2/l.sectors.length)*36]})),secrets:[{id:id+'-vault',name:'Скрытый архив',position:secretCenter,radius:4,gateIndex:0}],area:w*d,roofCount:l.roofs.length}}
 }
 export const RIFT_MAPS=layouts.map(makeMap);

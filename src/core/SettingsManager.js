@@ -33,6 +33,7 @@ const defaults = {
     particles: 'medium',
     maxPixelRatio: 1.5,
     fpsLimit: 0,
+    adaptiveResolution: true,
   },
   controls: {
     mouseSensitivity: 0.55,
@@ -123,6 +124,7 @@ export function validateSettings(source = {}) {
       bloom: bool(source.graphics?.bloom, d.graphics.bloom),
       particles: choice(source.graphics?.particles, ['low', 'medium', 'high'], d.graphics.particles),
       maxPixelRatio: clamp(source.graphics?.maxPixelRatio, 1, 2, d.graphics.maxPixelRatio),
+      adaptiveResolution: bool(source.graphics?.adaptiveResolution,d.graphics.adaptiveResolution),
       fpsLimit: [0, 30, 60, 90, 120, 144].includes(Number(source.graphics?.fpsLimit))
         ? Number(source.graphics.fpsLimit)
         : d.graphics.fpsLimit,

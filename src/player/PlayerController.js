@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
+import { CLASS_DEFINITIONS, normalizeClassLoadout } from '../configs/classConfigs.js';
 
 export const PLAYER_COLLISION_GROUP = 1;
 const STATIC_WORLD_COLLISION_GROUP = 2;
@@ -141,6 +142,7 @@ export class PlayerController {
     this.lastDamageCause = null;
     this.modifiers = createPlayerModifiers();
     this.anomaly = null;
+    this._classRuntime = this._createClassRuntime();
 
     this._disposed = false;
     this._coyoteRemaining = 0;
@@ -251,6 +253,7 @@ export class PlayerController {
     this.isADS = normalized.ads;
     this._updateGroundState();
     this._tickTimers(dt);
+    this._tickClassAbility(dt);
     this._applyAnomalyGravity();
 
     const jumpPressed = normalized.jumpPressed
@@ -448,6 +451,112 @@ export class PlayerController {
     this.body.force.y += this.body.mass * this.world.gravity.y * (gravityScale - 1);
   }
 
+
+  _createClassRuntime() {
+    return {enabled:false, configured:false, loadout:normalizeClassLoadout(), cooldown:0,
+      cooldownTotal:0, remaining:0, duration:0, pulseAccumulator:0, healPerSecond:0};
+  }
+
+  _classIs(id) {
+    return Boolean(this._classRuntime?.enabled && this._classRuntime.loadout.classId === id);
+  }
+
+  _classHas(id) {
+    return this._classRuntime?.loadout.skillIds.includes(id) ?? false;
+  }
+
+  // Match-start only: lock class/skill selections until reset(), so changing
+  // a profile in another screen cannot replenish armor, cooldown or effects.
+  // Caller must supply the canonical XP-derived profile level and mode gate.
+  configureClassLoadout(loadout, {enabled=false, level=1} = {}) {
+    if (this._disposed || this._classRuntime.configured) return this.getClassState();
+    const runtime = this._classRuntime;
+    runtime.configured = true;
+    runtime.enabled = Boolean(enabled);
+    runtime.loadout = normalizeClassLoadout(loadout, level);
+    if (runtime.enabled && this._classIs('sentinel') && this._classHas('sentinel-plating')) this.addArmor(15);
+    this._emit('player:class-configured', this.getClassState());
+    return this.getClassState();
+  }
+
+  getClassState() {
+    const runtime = this._classRuntime;
+    const definition = CLASS_DEFINITIONS[runtime.loadout.classId];
+    return {enabled:runtime.enabled, classId:definition.id, name:definition.name, ability:definition.ability,
+      color:definition.color, skillIds:[...runtime.loadout.skillIds], active:runtime.remaining > 0,
+      cooldownRemaining:runtime.cooldown, cooldownTotal:runtime.cooldownTotal || this._classCooldown(),
+      effectRemaining:runtime.remaining, effectDuration:runtime.duration,
+      ready:runtime.enabled && !this.dead && runtime.cooldown <= 0,
+      canActivate:runtime.enabled && !this.dead && runtime.cooldown <= 0
+        && (definition.id !== 'medic' || this.health < this.maxHealth)};
+  }
+
+  _classCooldown() {
+    const runtime = this._classRuntime;
+    const definition = CLASS_DEFINITIONS[runtime.loadout.classId];
+    return definition.cooldown * (this._classHas(definition.id + '-recharge') ? .8 : 1);
+  }
+
+  activateClassAbility() {
+    const runtime = this._classRuntime;
+    if (this._disposed || !runtime.enabled || this.dead || runtime.cooldown > 0) return false;
+    const classId = runtime.loadout.classId;
+    if (classId === 'medic' && this.health >= this.maxHealth) return false;
+    const definition = CLASS_DEFINITIONS[classId];
+    runtime.duration = definition.duration + (this._classHas('runner-overflow') ? 2 : 0);
+    runtime.remaining = runtime.duration;
+    runtime.cooldownTotal = runtime.cooldown = this._classCooldown();
+    if (classId === 'sentinel') this.addArmor(30 + (this._classHas('sentinel-reserve') ? 15 : 0));
+    if (classId === 'medic') {
+      runtime.healPerSecond = (30 + (this._classHas('medic-renewal') ? 15 : 0)) / runtime.duration;
+      runtime.pulseAccumulator = 0;
+    }
+    const state = this.getClassState();
+    this._emit('player:class-ability-started', state);
+    return state;
+  }
+
+  _tickClassAbility(dt) {
+    const runtime = this._classRuntime;
+    if (!runtime.enabled) return;
+    runtime.cooldown = Math.max(0, runtime.cooldown - dt);
+    if (runtime.cooldown <= 1e-8) runtime.cooldown = 0;
+    if (runtime.remaining <= 0) return;
+    const activeTime = Math.min(dt, runtime.remaining);
+    runtime.remaining = Math.max(0, runtime.remaining - dt);
+    if (this._classIs('medic')) {
+      runtime.pulseAccumulator += activeTime;
+      // Fixed simulation time, batched pulses instead of emitting hundreds of
+      // health-change events per frame. Final partial pulse is conserved.
+      if (runtime.pulseAccumulator >= 1 - 1e-8 || runtime.remaining <= 1e-8) {
+        this.heal(runtime.pulseAccumulator * runtime.healPerSecond, {classAbility:true});
+        runtime.pulseAccumulator = 0;
+      }
+    }
+    if (runtime.remaining <= 1e-8) {
+      runtime.remaining = 0;
+      this._emit('player:class-ability-ended', {...this.getClassState(),reason:'expired'});
+    }
+  }
+
+  _endClassAbility(reason) {
+    const runtime = this._classRuntime;
+    if (!(runtime?.remaining > 0)) return;
+    runtime.remaining = 0;
+    runtime.pulseAccumulator = 0;
+    this._emit('player:class-ability-ended', {...this.getClassState(),reason});
+  }
+
+  _classMoveScale(sprinting) {
+    if (!this._classIs('runner')) return 1;
+    const passive = sprinting ? 1.08 + (this._classHas('runner-flow') ? .06 : 0) : 1;
+    return passive * (this._classRuntime.remaining > 0 ? 1.22 : 1);
+  }
+
+  _classArmorBonus() {
+    return this._classIs('sentinel') ? .08 + (this._classRuntime.remaining > 0 ? .16 : 0) : 0;
+  }
+
   setParkourEnabled(enabled = true) {
     this.config.parkourEnabled = Boolean(enabled);
     if (!this.config.parkourEnabled) this.resetParkour();
@@ -575,7 +684,7 @@ export class PlayerController {
 
   _applyHorizontalMovement(dt) {
     if (this.isWallRunning) {
-      const speed = this.config.wallRunSpeed * this._overdriveSpeedScale;
+      const speed = this.config.wallRunSpeed * this._overdriveSpeedScale * this._classMoveScale(true);
       const accel = 45 * dt;
       // Gentle normal component keeps the torso within contact reach.
       this.body.velocity.x = moveTowards(this.body.velocity.x, this._wallTangent.x * speed - this._wallNormal.x * 0.65, accel);
@@ -602,14 +711,15 @@ export class PlayerController {
     maxSpeed *= this.modifiers.moveSpeed
       * Math.max(0.1, Number(this.anomaly?.speedScale ?? 1))
       * this._speedBoostScale
-      * this._overdriveSpeedScale;
+      * this._overdriveSpeedScale
+      * this._classMoveScale(this.isSprinting);
     if (this.isADS) maxSpeed *= 0.78;
     const targetX = this._wishDirection.x * maxSpeed;
     const targetZ = this._wishDirection.z * maxSpeed;
     const hasInput = this._wishDirection.lengthSq() > 0.001;
     const acceleration = this.grounded
       ? (hasInput ? this.config.groundAcceleration : this.config.groundDeceleration)
-      : this.config.airAcceleration;
+      : this.config.airAcceleration * (this._classIs('runner') ? 1.18 : 1);
     const maxDelta = acceleration * this._overdriveSpeedScale * dt;
     this.body.velocity.x = moveTowards(this.body.velocity.x, targetX, maxDelta);
     this.body.velocity.z = moveTowards(this.body.velocity.z, targetZ, maxDelta);
@@ -969,6 +1079,7 @@ export class PlayerController {
 
   teleport(position, { resetVelocity = true } = {}) {
     this.resetParkour({ resetAir: true });
+    this._endClassAbility('teleport');
     const target = asThreeVector(position, this.initialSpawn);
     this.body.position.set(target.x, target.y, target.z);
     this.body.previousPosition.copy(this.body.position);
@@ -996,7 +1107,7 @@ export class PlayerController {
     if (amount <= 0) return { healthDamage: 0, armorDamage: 0, killed: false };
 
     const absorption = options.bypassArmor ? 0 : clamp(
-      Number(options.armorAbsorption ?? this.config.armorAbsorption),
+      Number(options.armorAbsorption ?? this.config.armorAbsorption) + this._classArmorBonus(),
       0,
       1,
     );
@@ -1022,6 +1133,7 @@ export class PlayerController {
     if (this.health <= 0) {
       this.dead = true;
       this.resetParkour();
+      this._endClassAbility('death');
       this.body.velocity.setZero();
       this._emit('player:died', payload);
     }
@@ -1059,9 +1171,10 @@ export class PlayerController {
     };
   }
 
-  heal(amount) {
+  heal(amount, {classAbility = false} = {}) {
     const before = this.health;
-    this.health = clamp(this.health + Math.max(0, Number(amount) || 0), 0, this.maxHealth);
+    const scale = !classAbility && this._classIs('medic') ? 1.15 + (this._classHas('medic-supplies') ? .1 : 0) : 1;
+    this.health = clamp(this.health + Math.max(0, Number(amount) || 0) * scale, 0, this.maxHealth);
     const restored = this.health - before;
     if (restored > 0) this._emit('player:healthChanged', { health: this.health, armor: this.armor });
     return restored;
@@ -1138,6 +1251,8 @@ export class PlayerController {
 
   reset(spawn = this.initialSpawn) {
     if (this._disposed) return;
+    this._endClassAbility('reset');
+    this._classRuntime = this._createClassRuntime();
     this.initialSpawn.copy(asThreeVector(spawn, this.initialSpawn));
     this.teleport(this.initialSpawn);
     this.maxHealth = this.config.maxHealth;
@@ -1271,6 +1386,7 @@ export class PlayerController {
       dashCooldown: this._dashCooldownRemaining,
       slideCooldown: this._slideCooldownRemaining,
       ...this.getParkourState(),
+      classState: this.getClassState(),
     };
   }
 
@@ -1284,6 +1400,8 @@ export class PlayerController {
   dispose() {
     if (this._disposed) return;
     this.resetParkour();
+    this._endClassAbility('dispose');
+    this._classRuntime = this._createClassRuntime();
     this.resetRecoil();
     this.resetHeadBob();
     this.resetSlideTilt();

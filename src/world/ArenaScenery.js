@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { makeEnvironmentProbe, makeSurfaceDetail } from '../visuals/environmentArt.js';
 
 // The scenery layer is deliberately cosmetic: no physics objects, no nav data,
 // no gameplay markers. Near-surface details sit a few millimetres above the
@@ -251,6 +252,7 @@ export class ArenaScenery {
       facade: standard(theme.skyline), distant: standard(theme.distantGlow),
       pulse: new THREE.MeshStandardMaterial({ color: theme.distantGlow, emissive: theme.distantGlow, emissiveIntensity: 0.38, roughness: 0.9, metalness: 0.08 }),
     };
+    if(theme.variant>=3){this.materials.distant.emissive.setHex(theme.distantGlow);this.materials.distant.emissiveIntensity=.9;}
     this.batches = new Map();
     this.signs = [];
     this.boundMaterials = [];
@@ -262,6 +264,7 @@ export class ArenaScenery {
       material.needsUpdate = true;
       this.boundMaterials.push(material);
     }
+    if(theme.variant>=3) this._overdriveMaterials(arenaMaterials);
     this.reactorMaterial=arenaMaterials.spire;
     if(this.reactorMaterial && !this.reactorMaterial.map && !this.reactorMaterial.emissiveMap) {
       this.reactorMaps=reactorFinish(theme);
@@ -271,14 +274,130 @@ export class ArenaScenery {
     this._routes();
     this._walls();
     this._architecture();
-    if(theme.variant>=3) { this._riftDeckMarks(); this._riftSkyline(); } else this._skyline();
-    this._spireDetails();
+    if(theme.variant>=3) { this._riftDeckMarks(); this._riftSkyline(); this._interiorDetails(); } else this._skyline();
+    if (!this.config.workshop) this._spireDetails();
     this._assemble();
     this._atmosphere();
-    this._reactorDais();
+    if (!this.config.workshop) this._reactorDais();
     root.add(this.root);
     this.applySettings({ quality, reducedMotion });
     this.update(0);
+  }
+
+  _overdriveMaterials(arenaMaterials) {
+    this.overdriveProbe=makeEnvironmentProbe(this.theme);
+    this.overdriveFinish=makeSurfaceDetail(this.surfaceTexture);
+    // Foundation spans up to 180 metres, so the shared UV repeat for small
+    // cover/doors would stretch every panel to several metres. Clone maps
+    // (not pixel arrays) at physical scale only for that massive deck.
+    this.foundationFinish={};
+    for(const [key,texture] of Object.entries({map:this.surfaceTexture,...this.overdriveFinish})){
+      const clone=texture.clone();clone.name=texture.name+'_DECK';
+      const [width,,length]=this.config.foundation.size;
+      clone.repeat.set(Math.max(8,Math.round(width/8)),Math.max(8,Math.round(length/8)));
+      clone.needsUpdate=true;this.foundationFinish[key]=clone;
+    }
+    const foundation=arenaMaterials.foundation;
+    if(foundation?.map===this.surfaceTexture){foundation.map=this.foundationFinish.map;foundation.needsUpdate=true;}
+
+    this.overdriveBindings=[];
+    for(const key of ['foundation','floor','elevated','structure','cover','bridge','door','spire']){
+      const m=arenaMaterials[key];
+      if(!m?.isMeshStandardMaterial || m.envMap || m.normalMap || m.roughnessMap)continue;
+      this.overdriveBindings.push({m,key,baseline:{envMap:m.envMap,envMapIntensity:m.envMapIntensity,
+        roughness:m.roughness,metalness:m.metalness,normalMap:m.normalMap,roughnessMap:m.roughnessMap,
+        normalScale:m.normalScale.clone()}});
+    }
+  }
+
+  _applyOverdriveMaterials() {
+    if(!this.overdriveBindings)return;
+    const quality=this.quality, wet=this.theme.variant===3;
+    for(const {m,key,baseline:b} of this.overdriveBindings){
+      const on=quality!=='low', high=quality==='high', floor=key==='foundation'||key==='floor';
+      const targetRoughness=wet && floor ? .40 : floor ? .66 : key==='spire' ? .40 : .51;
+      const targetMetalness=wet&&floor ? .33 : floor ? .25 : key==='spire' ? .50 : .42;
+      const envMap=on?this.overdriveProbe:b.envMap;
+      const finish=key==='foundation'?this.foundationFinish:this.overdriveFinish;
+      const roughMap=on&&key!=='spire'?finish.roughnessMap:b.roughnessMap;
+      const normalMap=high&&key!=='spire'?finish.normalMap:b.normalMap;
+      const changed=m.envMap!==envMap||m.roughnessMap!==roughMap||m.normalMap!==normalMap;
+      m.envMap=envMap;m.roughnessMap=roughMap;m.normalMap=normalMap;
+      m.envMapIntensity=on?(wet ? .64 : .52):b.envMapIntensity;
+      m.roughness=on?targetRoughness:b.roughness;
+      m.metalness=on?targetMetalness:b.metalness;
+      m.normalScale.copy(b.normalScale).multiplyScalar(high ? .50 : 1);
+      if(changed)m.needsUpdate=true;
+    }
+  }
+
+  _interiorDetails() {
+    // Recessed overhead fixture graphics on *existing* deck undersides.
+    // Absolutely no suspended solids or new silhouettes in the play volume.
+    const type=this.theme.variant;
+    for(const box of this.config.geometryBoxes){
+      if(!['surface','ceiling'].includes(box.role)||box.rotation||box.rotationY||box.size[1]>1.05)continue;
+      const [x,y,z]=box.position,[w,h,d]=box.size;
+      const ceiling=y-h/2-SURFACE_LIFT;
+      if(ceiling<2.6||Math.min(w,d)<6)continue;
+      const panel=(tier,material,dx,dz,sx,sz,lift=0)=>
+        this._piece(tier,material,[x+dx,ceiling-lift,z+dz],[sx,.008,sz],[0,0,0],'box',[0,-1,0]);
+      // Long channels frame the through route and read as built-in lighting.
+      for(const side of [-1,1]){
+        panel('base','dark',w*.29*side,0,.62,d*.88);
+        panel('detail','trim',w*.29*side,0,.075,d*.82,.006);
+        for(let i=0;i<5;i++){
+          const zz=(i-2)*d*.16;
+          panel('detail','light',w*.29*side,zz,.31,.52,.008);
+        }
+      }
+      for(let i=0;i<Math.max(3,Math.min(7,Math.floor(d/4)));i++){
+        const count=Math.max(3,Math.min(7,Math.floor(d/4)));
+        const zz=(i+.5-count/2)/count*d*.88;
+        panel('base','stripe',0,zz,w*.88,.12,.004);
+        if(type===4){
+          // Foundry duct grilles: broad shallow metal slats.
+          for(let j=0;j<3;j++)panel('high','dark',0,zz+(j-1)*.26,w*.22,.08,.008);
+        }else if(type===5){
+          panel('detail','light',0,zz,w*.20,.28,.009);
+        }else{
+          panel('detail','trim',0,zz,w*.13,.09,.009);
+        }
+      }
+    }
+
+    // Interior wayfinding and equipment panels remain flush to real walls;
+    // a walkable 5m-wide corridor stays clear. Signs share the existing atlas.
+    const floorY=this.config.foundation.y+this.config.foundation.depth/2+SURFACE_LIFT+.012;
+    for(const [index,room] of (this.config.rift?.interiors??[]).entries()){
+      const [x,,z]=room.position,[w,h,d]=room.size;
+      for(const side of [-1,1]){
+        // In-floor guiding strips: clear passage through both portals.
+        this._piece('base','dark',[x+side*2.15,floorY,z],[.28,.008,d*.91]);
+        this._piece('detail','trim',[x+side*2.15,floorY+.006,z],[.075,.008,d*.86]);
+        for(let j=0;j<5;j++)this._piece('detail','light',[x+side*2.45,floorY+.010,z+(j-2)*d*.16],[.27,.008,.38]);
+        // Eye-level consoles on the inner side of each long wall.
+        const wallX=x+side*(w/2-.7);
+        const frame={position:[wallX,1.9,z],angle:-side*Math.PI/2};
+        const face=SURFACE_LIFT+.036;
+        const panelWidth=Math.min(3.9,d*.44);
+        this._onFrame('base','dark',frame,[0,0,face],[panelWidth,1.5,.008]);
+        this._onFrame('base','trim',frame,[0,.78,face+.007],[panelWidth*.92,.065,.008]);
+        this._onFrame('detail','stripe',frame,[-panelWidth*.18,.12,face+.005],[panelWidth*.49,.88,.008]);
+        this._sign(frame,room.id.replaceAll('_',' '),panelWidth*.95,.68,face+.017,.26);
+        for(let row=0;row<3;row++){
+          const length=panelWidth*(.21+((index+row+side+6)%3)*.07);
+          this._onFrame('detail','pulse',frame,[panelWidth*.27,-.55+row*.16,face+.022],[length,.06,.008]);
+        }
+        // Door-edge markers integrated into the permanent wall segments.
+        for(const portal of [-1,1]){
+          const faceZ=z+portal*(d/2-.7);
+          const doorFrame={position:[x+side*(room.doorWidth/2+.24),1.85,faceZ],angle:portal>0?Math.PI:0};
+          this._onFrame('base','dark',doorFrame,[0,0,.026],[.28,Math.min(3.4,h-.55),.008]);
+          this._onFrame('detail','trim',doorFrame,[0,0,.037],[.09,Math.min(3.15,h-.7),.008]);
+        }
+      }
+    }
   }
 
   _piece(tier, material, position, size, rotation = [0,0,0], geometry = 'box', localFace = null) {
@@ -542,6 +661,9 @@ export class ArenaScenery {
           p('detail','facade',[0,h-2,0],[width*.63,6,8]);
           // Distinct two-tone neon skyline signs, not gameplay prompts.
           for(let j=0;j<4;j++)p('detail','distant',[0,h*(.2+j*.16),5.58],[width*.72,.19,.075]);
+          for(let row=0;row<5;row++)for(const side of [-1,1]){
+            p('high','distant',[side*width*.20,h*(.13+row*.16),5.60],[width*.17,.32,.045]);
+          }
           p('high','distant',[width*.3,h*.51,5.64],[.24,h*.5,.1]);
           if(i%3===0)p('detail','facade',[0,h+3,0],[1.2,11,1.2]);
         } else if(variant===4){
@@ -803,6 +925,7 @@ export class ArenaScenery {
   applySettings({ quality = this.quality, reducedMotion = this.reducedMotion } = {}) {
     this.quality=selectQuality(quality);
     this.reducedMotion=Boolean(reducedMotion);
+    this._applyOverdriveMaterials();
     this.layers.detail.visible=this.quality!=='low';
     this.layers.high.visible=this.quality==='high';
     if(this.sky) this.sky.material.uniforms.atmosphereDetail.value=this.quality==='low'?0:1;
@@ -825,10 +948,16 @@ export class ArenaScenery {
       layer.clear();
     }
     for(const material of this.boundMaterials) {
-      if(material.map!==this.surfaceTexture)continue;
+      if(material.map!==this.surfaceTexture&&material.map!==this.foundationFinish?.map)continue;
       material.map=null;
       material.needsUpdate=true;
     }
+    for(const {m,baseline:b} of this.overdriveBindings??[]){
+      const {normalScale,...props}=b;Object.assign(m,props);m.normalScale.copy(normalScale);m.needsUpdate=true;
+    }
+    this.overdriveProbe?.dispose();
+    for(const texture of Object.values(this.overdriveFinish??{}))texture.dispose();
+    for(const texture of Object.values(this.foundationFinish??{}))texture.dispose();
     this.surfaceTexture.dispose();
     if(this.reactorMaps) {
       for(const [key,map] of Object.entries(this.reactorMaps)) {

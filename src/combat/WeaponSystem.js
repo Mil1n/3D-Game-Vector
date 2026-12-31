@@ -530,6 +530,9 @@ export class WeaponSystem {
   setOperatorTheme(themeId) {
     const colors = themeId === 'theme-rift' ? [0x42336a, 0x332943, 0xb8a7ff]
       : themeId === 'theme-verdant' ? [0x245349, 0x213b38, 0x83ffc9]
+      : themeId === 'theme-phantom' ? [0x203855,0x243b51,0x65f2ff]
+      : themeId === 'theme-bastion' ? [0x62412d,0x48322a,0xffce82]
+      : themeId === 'theme-regen' ? [0x276554,0x20453a,0x83ffb9]
       : [0x253d54, 0x26303d, 0x9daebf];
     const names = ['operator-sleeve', 'operator-glove', 'operator-armor'];
     for (const model of this.models.values()) model.traverse(object => {

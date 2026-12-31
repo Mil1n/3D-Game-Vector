@@ -74,6 +74,7 @@ export class Arena {
     this.sectors = [];
     this.navigationEdges = [];
     this.shiftElements = { bridge: [], doors: [], cover: [] };
+    this.platforms = [];
 
     this.geometries = {
       box: new THREE.BoxGeometry(1, 1, 1),
@@ -192,8 +193,8 @@ export class Arena {
   setMap(map = DEFAULT_MAP_ID, options = {}) {
     if (this._disposed) throw new Error('[Arena] Cannot change a disposed arena.');
     const next = resolveMapConfig(map);
-    if (!MAP_CONFIGS[next.id]) throw new Error(`[Arena] Unknown map: ${String(map)}`);
-    if (next.id === this.mapId) {
+    if (!MAP_CONFIGS[next.id] && !next.workshop) throw new Error(`[Arena] Unknown map: ${String(map)}`);
+    if (next === this.mapConfig) {
       if (options.reset !== false) this.reset();
       return this;
     }
@@ -248,6 +249,7 @@ export class Arena {
     this._buildSectorArchitecture();
     this._buildCentralSpire();
     this._buildShiftElements();
+    this._buildPlatforms();
     this._buildSpawnsAndNavigation();
     if (this.sceneryEnabled) this.scenery = new ArenaScenery(this.root, this.mapConfig, this.materials, this.visualSettings);
     this._built = true;
@@ -271,6 +273,7 @@ export class Arena {
     this.navigationEdges.length = 0;
     this.ringDefinitions = [];
     this.shiftElements = { bridge: [], doors: [], cover: [] };
+    this.platforms = [];
     this._animated = {};
   }
 
@@ -489,6 +492,26 @@ export class Arena {
   }
 
   _buildCentralSpire() {
+    if(this.mapConfig.workshop){
+      // A low-profile outline of the editor grid makes the authored level
+      // recognisable from first-person view without adding any colliders.
+      const [width,,depth]=this.mapConfig.foundation.size;
+      const grid=new THREE.InstancedMesh(this.geometries.box,this.materials.trim,22);
+      grid.name='WORKSHOP_GRID';grid.userData.visualOnly=true;grid.raycast=()=>{};
+      const marker=new THREE.Object3D();let index=0;
+      for(let x=-width/2;x<=width/2;x+=6){marker.position.set(x,.066,0);marker.scale.set(.035,.015,depth);marker.updateMatrix();grid.setMatrixAt(index++,marker.matrix);}
+      for(let z=-depth/2;z<=depth/2;z+=6){marker.position.set(0,.067,z);marker.scale.set(width,.015,.035);marker.updateMatrix();grid.setMatrixAt(index++,marker.matrix);}
+      grid.instanceMatrix.needsUpdate=true;this.root.add(grid);
+      for(const point of this.mapConfig.workshop.points){
+        const position=new THREE.Vector3().fromArray(point.position);
+        if(point.type!=='start')this.objectivePoints.push({id:point.id,type:point.type,position:position.clone(),radius:2});
+        const material=point.type==='finish'?this.materials.objective:point.type==='start'?this.materials.trim:this.materials.hologram;
+        const ring=new THREE.Mesh(new THREE.TorusGeometry(1.7,.09,6,36),material);
+        ring.name=point.id.toUpperCase();ring.rotation.x=-Math.PI/2;ring.position.copy(position);ring.position.y+=.045;ring.userData.visualOnly=true;ring.raycast=()=>{};this.root.add(ring);
+        const mark=new THREE.Mesh(this.geometries.lowCylinder,material);mark.name='WORKSHOP_MARKER';mark.scale.set(.32,.08,.32);mark.position.copy(position);mark.position.y+=.07;mark.userData.visualOnly=true;mark.raycast=()=>{};this.root.add(mark);
+      }
+      return;
+    }
     const config = this.mapConfig.central;
     const center = new THREE.Vector3(config.position[0], 0, config.position[1]);
     const dais = new THREE.Mesh(
@@ -556,6 +579,76 @@ export class Arena {
       rim.userData.visualOnly=true;rim.raycast=()=>{};this.root.add(rim);
       this._addStaticCylinder(`phase-node-${index}`, 0.8, 0.6, point);
     }
+  }
+
+  _buildPlatforms() {
+    for (const config of this.mapConfig.rift?.platforms ?? []) {
+      const size=new THREE.Vector3().fromArray(config.size);
+      const position=new THREE.Vector3(config.position[0],.05-size.y/2,config.position[2]);
+      const group=new THREE.Group();
+      group.name=config.id;
+      const mesh=new THREE.Mesh(this.geometries.box,this.materials.bridge);
+      mesh.scale.copy(size);
+      mesh.castShadow=true; mesh.receiveShadow=true;
+      group.add(mesh);
+      for(const sign of [-1,1]){
+        const stripe=new THREE.Mesh(this.geometries.box,this.materials.trim);
+        stripe.scale.set(.16,.035,size.z-.2);
+        stripe.position.set(sign*(size.x/2-.14),size.y/2+.018,0);
+        group.add(stripe);
+      }
+      group.position.copy(position);
+      this.root.add(group);
+      const body=this._addStaticBox(config.id,size,position,new THREE.Quaternion(),{arenaSurface:true,role:'lift',platformId:config.id});
+      body.type=CANNON.Body.KINEMATIC;
+      body.allowSleep=false;
+      body.updateMassProperties();
+      this.platforms.push({config,body,mesh:group,clock:0,blocked:false});
+    }
+  }
+
+  _platformTop(config,clock) {
+    const {dwellSeconds:d,travelSeconds:t,topY}=config;
+    const phase=clock%(2*(d+t));
+    if(phase<d)return .05;
+    if(phase<d+t)return .05+(topY-.05)*(phase-d)/t;
+    if(phase<2*d+t)return topY;
+    return topY-(topY-.05)*(phase-2*d-t)/t;
+  }
+
+  /** Drive lifts at simulation cadence BEFORE world.step; no frame-time drift. */
+  fixedUpdatePlatforms(deltaSeconds=1/60) {
+    if(!this._built||this._disposed||!this.world)return;
+    const dt=Math.max(0,Math.min(.1,Number(deltaSeconds)||0));
+    if(!dt)return;
+    for(const platform of this.platforms){
+      const {body,config}=platform;
+      const half=config.size[1]/2, current=body.position.y+half;
+      const target=this._platformTop(config,platform.clock+dt);
+      // Do not crush actors underneath a descending platform. Riders above
+      // the deck are excluded; they are carried by ordinary contact physics.
+      platform.blocked=false;
+      if(target<current-.001){
+        const bottom=body.position.y-half;
+        for(const actor of this.world.bodies){
+          if(actor===body||actor.userData?.arena||actor.type!==CANNON.Body.DYNAMIC||!actor.collisionResponse)continue;
+          if(actor.aabbNeedsUpdate)actor.updateAABB();
+          const a=actor.aabb;
+          if(a.upperBound.x>body.position.x-config.size[0]/2&&a.lowerBound.x<body.position.x+config.size[0]/2&&
+             a.upperBound.z>body.position.z-config.size[2]/2&&a.lowerBound.z<body.position.z+config.size[2]/2&&
+             a.lowerBound.y<bottom&&a.upperBound.y>target-config.size[1]-.12){
+            platform.blocked=true;break;
+          }
+        }
+      }
+      if(platform.blocked){body.velocity.setZero();continue;}
+      platform.clock+=dt;
+      body.velocity.set(0,(target-current)/dt,0);
+    }
+  }
+
+  _syncPlatforms() {
+    for(const {body,mesh} of this.platforms)mesh.position.set(body.position.x,body.position.y,body.position.z);
   }
 
   _buildShiftElements() {
@@ -849,6 +942,7 @@ export class Arena {
     const dt = Math.min(0.25, Math.max(0, Number(deltaSeconds) || 0));
     this._elapsed += dt;
     this.scenery?.update(this._elapsed);
+    this._syncPlatforms();
     if (this._animated.spire) this._animated.spire.rotation.y += dt * 0.22;
     if (this._animated.halos) {
       this._animated.halos.rotation.y -= dt * 0.4;
@@ -1240,6 +1334,7 @@ export class Arena {
       edges: this.navigationEdges.map((edge) => ({ ...edge })),
       pendingShift: this._pendingShift ? { ...this._pendingShift } : null,
       shiftVersion: this._shiftVersion,
+      platforms: this.platforms.map(p=>({id:p.config.id,position:new THREE.Vector3(p.body.position.x,p.body.position.y+p.config.size[1]/2,p.body.position.z),blocked:p.blocked})),
     };
   }
 
@@ -1253,6 +1348,17 @@ export class Arena {
     for (const records of Object.values(this.shiftElements)) {
       for (const record of records) this._setShiftRecordState(record, 0);
     }
+    for(const p of this.platforms){
+      p.clock=p.config.startOffset??0;
+      p.blocked=false;
+      p.body.position.y=this._platformTop(p.config,p.clock)-p.config.size[1]/2;
+      p.body.velocity.setZero();
+      p.body.previousPosition.copy(p.body.position);
+      p.body.interpolatedPosition.copy(p.body.position);
+      p.body.aabbNeedsUpdate=true;
+      p.body.updateAABB();
+    }
+    this._syncPlatforms();
     this._syncNavigationState();
     this._setTelegraphIntensity('all', 0);
     if (this.world) this.world.broadphase.dirty = true;

@@ -55,6 +55,7 @@ export class SceneManager {
     const flattenedSettings = providedSettings.graphics
       ? {
           ...providedSettings.graphics,
+          reducedMotion: Boolean(providedSettings.accessibility?.reducedMotion),
           ...(providedSettings.gameplay?.fov != null ? { fov: providedSettings.gameplay.fov } : {}),
         }
       : providedSettings;
@@ -202,7 +203,7 @@ export class SceneManager {
     const nextWidth = Math.max(1, Math.floor(width ?? rect?.width ?? this.canvas.clientWidth ?? 1));
     const nextHeight = Math.max(1, Math.floor(height ?? rect?.height ?? this.canvas.clientHeight ?? 1));
     const deviceRatio = pixelRatio ?? (
-      (typeof window !== 'undefined' ? window.devicePixelRatio : 1) * this.settings.pixelRatio
+      clamp((typeof window !== 'undefined' ? window.devicePixelRatio : 1) * this.settings.pixelRatio, .5, this.settings.maxPixelRatio) * (this.adaptiveResolution ?? 1)
     );
     const ratio = clamp(deviceRatio || 1, 0.5, this.settings.maxPixelRatio);
 
@@ -223,11 +224,19 @@ export class SceneManager {
     return this.stats;
   }
 
+  setAdaptiveResolution(factor=1) {
+    const next=clamp(Number(factor)||1,.72,1);
+    if((this.adaptiveResolution??1)===next)return this.stats;
+    this.adaptiveResolution=next;
+    return this.resize();
+  }
+
   applySettings(partial = {}) {
     if (this._disposed) return this.settings;
     if (partial.graphics) {
       partial = {
         ...partial.graphics,
+        ...(partial.accessibility?.reducedMotion != null ? { reducedMotion: Boolean(partial.accessibility.reducedMotion) } : {}),
         ...(partial.gameplay?.fov != null ? { fov: partial.gameplay.fov } : {}),
       };
     }
@@ -288,6 +297,10 @@ export class SceneManager {
     this.lights.fill.color.setHex(profile.fill);
     this.lights.cyan.color.setHex(profile.cyan);
     this.lights.magenta.color.setHex(profile.magenta);
+    const isRift=!!RIFT_LIGHTING[mapConfig?.id];
+    this.lights.hemisphere.intensity=isRift?2.45:2.25;
+    this.lights.key.intensity=isRift?2.72:3.1;
+    this.lights.fill.intensity=isRift?1.35:1.05;
     this._applyMapDistance();
   }
 
@@ -321,8 +334,9 @@ export class SceneManager {
     this._elapsed += dt;
 
     // A nearly imperceptible phase-light drift keeps the procedural scene alive.
-    this.lights.cyan.intensity = 18 + Math.sin(this._elapsed * 1.7) * 2.5;
-    this.lights.magenta.intensity = 14 + Math.sin(this._elapsed * 1.17 + 1.8) * 2;
+    const animateLights=!this.settings?.reducedMotion && this.settings?.quality!=='low';
+    this.lights.cyan.intensity = 18 + (animateLights?Math.sin(this._elapsed * 1.7) * 2.5:0);
+    this.lights.magenta.intensity = 14 + (animateLights?Math.sin(this._elapsed * 1.17 + 1.8) * 2:0);
 
     const started = typeof performance !== 'undefined' ? performance.now() : 0;
     this.renderer.info.reset();

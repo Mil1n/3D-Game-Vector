@@ -1,4 +1,6 @@
 import { MAP_ORDER } from './mapConfigs.js';
+import { normalizeClassLoadout } from './classConfigs.js';
+import { normalizeCampaignProgress, getCampaignChapter } from './campaignConfigs.js';
 
 export const PROGRESSION_CONFIG = Object.freeze({
   experienceScale: 260,
@@ -9,7 +11,7 @@ export const PROGRESSION_CONFIG = Object.freeze({
   masterySelectionLimit: 3,
 });
 
-export const RUN_MODES = Object.freeze(['normal', 'trial', 'survival', 'daily']);
+export const RUN_MODES = Object.freeze(['normal', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless']);
 const safeNumber = (value, limit = Number.MAX_SAFE_INTEGER) => {
   const number = typeof value === 'number' || typeof value === 'string' ? Number(value) : 0;
   return Number.isFinite(number) ? Math.min(limit, Math.max(0, number)) : 0;
@@ -54,6 +56,8 @@ export function normalizeRunEntry(value = {}, modeHint) {
     dailyKey, dailyDate: dailyKey,
     seed: typeof value.seed === 'number' && Number.isFinite(value.seed) ? value.seed : safeText(value.seed, 120) || null,
     scenarioId: safeText(value.scenarioId), wave: count(value.wave),
+    chapterId: mode === 'story' && getCampaignChapter(value.chapterId)?.id === value.chapterId ? value.chapterId : null,
+    roundsCompleted: count(value.roundsCompleted),
     checkpointsCompleted: count(value.checkpointsCompleted), checkpointCount: count(value.checkpointCount),
   };
 }
@@ -70,6 +74,7 @@ export function isBetterRun(candidate, previous, mode = candidate?.mode) {
     return candidate.score > previous.score;
   }
   if (!previous) return true;
+  if (['boss-rush','endless'].includes(mode) && candidate.roundsCompleted !== previous.roundsCompleted) return candidate.roundsCompleted > previous.roundsCompleted;
   if (candidate.score !== previous.score) return candidate.score > previous.score;
   if (candidate.victory !== previous.victory) return candidate.victory;
   if (candidate.duration > 0 && previous.duration <= 0) return true;
@@ -84,6 +89,9 @@ export const COSMETIC_CATALOG = Object.freeze([
   { id: 'theme-ice', kind: 'theme', name: 'Ледяной спектр', color: '#a8d7ff', accent: '#64f4ff', level: 5, description: 'Холодное контрастное оформление.' },
   { id: 'theme-rift', kind: 'theme', name: 'Орбитальный разлом', color: '#b8a7ff', accent: '#72e4f2', level: 4, description: 'Фиолетовый спектр RIFTWORLDS.' },
   { id: 'theme-verdant', kind: 'theme', name: 'Неоновый город', color: '#83ffc9', accent: '#6fcbfa', level: 6, description: 'Мятный неон ночного мегаполиса.' },
+  { id: 'theme-phantom', kind: 'theme', name: 'Фантом', color: '#65f2ff', accent: '#7fa7e8', level: 2, description: 'Холодная броня мобильного оператора.' },
+  { id: 'theme-bastion', kind: 'theme', name: 'Бастион', color: '#ffce82', accent: '#f0845b', level: 3, description: 'Янтарная керамическая броня.' },
+  { id: 'theme-regen', kind: 'theme', name: 'Реген', color: '#83ffb9', accent: '#7dc5c6', level: 4, description: 'Мятный костюм восстановления.' },
   { id: 'reticle-vector', kind: 'reticle', name: 'Вектор', color: '#f5ffff', accent: '#64f4ff', level: 1, description: 'Стандартный цвет указателя.' },
   { id: 'crosshair-cyan', kind: 'reticle', name: 'Циан', color: '#64f4ff', accent: '#64f4ff', level: 1, description: 'Косметический цвет указателя.' },
   { id: 'crosshair-amber', kind: 'reticle', name: 'Янтарь', color: '#ffd36e', accent: '#ffd36e', level: 2, description: 'Косметический цвет указателя.' },
@@ -171,9 +179,9 @@ function normalizeModeStats(value, profile, personalBests, history) {
     const runs = count(row.runs), wins = Math.min(runs, count(row.wins));
     const candidates = [...history.filter((entry) => entry.mode === mode), personalBests[mode]].filter(Boolean);
     const oldDuration = safeNumber(value?.[mode]?.bestDuration);
-    const durations = candidates.filter((entry) => mode === 'survival' || entry.victory).map((entry) => entry.duration).filter((duration) => duration > 0);
+    const durations = candidates.filter((entry) => ['survival','endless'].includes(mode) || entry.victory).map((entry) => entry.duration).filter((duration) => duration > 0);
     if (oldDuration > 0) durations.push(oldDuration);
-    const bestDuration = durations.length ? (mode === 'survival' ? Math.max(...durations) : Math.min(...durations)) : 0;
+    const bestDuration = durations.length ? (['survival','endless'].includes(mode) ? Math.max(...durations) : Math.min(...durations)) : 0;
     return [mode, { runs, wins, bestScore: Math.max(count(row.bestScore), personalBests[mode]?.score ?? 0), totalDuration: safeNumber(row.totalDuration), bestDuration }];
   }));
 }
@@ -220,7 +228,7 @@ export function normalizeProgressionDetails(profile = {}) {
   const modeStats = normalizeModeStats(source.modeStats, profile, personalBests, runHistory);
   const mastery = masteryWithState(modeStats, dailyResults, source.mastery);
   const seenRunIds = [...new Set([...unique(source.seenRunIds), ...runHistory.map((entry) => entry.id).filter(Boolean)])].slice(0, PROGRESSION_CONFIG.recentRunIdLimit);
-  return { loadout, mastery, runHistory, personalBests, mapBests, dailyResults, modeStats, seenRunIds, dailyCutoff };
+  return { loadout, mastery, runHistory, personalBests, mapBests, dailyResults, modeStats, seenRunIds, dailyCutoff, campaignCompleted: normalizeCampaignProgress(source.campaignCompleted), classLoadout: normalizeClassLoadout(source.classLoadout,level) };
 }
 
 export function getCosmeticCatalog(profile = {}) {
@@ -243,6 +251,6 @@ export function getProgressionView(profile = {}) {
     level, totalXp, nextLevelExperience, experienceToNext: nextLevelExperience === null ? 0 : Math.max(0, nextLevelExperience - totalXp),
     levelProgress, loadout: details.loadout, mastery: details.mastery,
     runHistory: details.runHistory, personalBests: details.personalBests, mapBests: details.mapBests, dailyResults: details.dailyResults,
-    modeStats: details.modeStats, cosmetics: cosmeticsWithState(profile, level, details.loadout), masteryCatalog: masteriesWithState(details.mastery),
+    modeStats: details.modeStats, campaignCompleted: details.campaignCompleted, classLoadout: details.classLoadout, cosmetics: cosmeticsWithState(profile, level, details.loadout), masteryCatalog: masteriesWithState(details.mastery),
   };
 }

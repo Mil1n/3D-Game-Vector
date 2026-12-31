@@ -1,5 +1,6 @@
 import './styles/main.css';
 import './styles/navigator.css';
+import './styles/workshop.css';
 import { Game } from './core/Game.js';
 
 const canvas = document.querySelector('#game-canvas');

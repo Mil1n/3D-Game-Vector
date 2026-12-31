@@ -29,8 +29,8 @@ function directorHarness(info, random = () => 0.9) {
   return { director, player, events, spawns, shifts };
 }
 
-test('all six modes and scenario fallback preserve the original default/tutorial', () => {
-  assert.deepEqual(MODE_ORDER, ['run', 'tutorial', 'practice', 'trial', 'survival', 'daily']);
+test('all nine modes and scenario fallback preserve the original default/tutorial', () => {
+  assert.deepEqual(MODE_ORDER, ['run', 'tutorial', 'practice', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless']);
   assert.equal(createModeInfo().mode, 'run');
   assert.equal(createModeInfo().scenarioId, 'classic');
   assert.equal(createModeInfo({ mode: '__proto__', scenarioId: '__proto__' }).scenarioId, 'classic');

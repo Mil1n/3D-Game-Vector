@@ -51,7 +51,7 @@ test('three map-specific render layers are batched, deterministic, and never par
     assert.equal(scenery.root.children.length,3);
     for(const layer of Object.values(scenery.layers)) assert.ok(layer.children.length > 0);
     assert.equal(scenery.signAtlas.mesh.name,'SECTOR_SIGNAGE');
-    assert.equal(scenery.signAtlas.mesh.geometry.index.count,arena.mapConfig.sectors.names.length*6);
+    assert.equal(scenery.signAtlas.mesh.geometry.index.count,(arena.mapConfig.sectors.names.length+(arena.mapConfig.rift?.interiors?.length??0)*2)*6);
     assert.equal(scenery.surfaceTexture.image.width,128);
     assert.equal(scenery.surfaceTexture.image.height,128);
     palettes.push(scenery.materials.trim.color.getHex());

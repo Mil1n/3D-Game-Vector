@@ -1,3 +1,7 @@
+import { canUseClassLoadout, normalizeClassLoadout, CLASS_ORDER, CLASS_SKILLS } from '../configs/classConfigs.js';
+import { levelFromExperience } from '../configs/progressionConfig.js';
+import { isCampaignChapterUnlocked, getCampaignChapter } from '../configs/campaignConfigs.js';
+import { WORKSHOP_ID, registerWorkshopMap, getWorkshopMap } from '../world/workshopMap.js';
 import { FramePacer, adaptiveFpsThreshold } from './FramePacer.js';
 import { ArenaNavigator } from '../ui/ArenaNavigator.js';
 import { decorateProgression, applyProfileAppearance, chooseProfileCosmetic } from './ProfilePresenter.js';
@@ -207,6 +211,7 @@ export class Game {
       this.ui.showLoading(1, 'Комплекс готов');
       this.state.transition(GAME_STATES.MAIN_MENU, { reason: 'loaded' });
       this.ui.showMainMenu(this.decorateProfile(this.save.getProfile()));
+      if (window.location.hash.startsWith('#workshop=')) this.ui.showLevelEditor?.();
       this.positionMenuCamera();
       this.running = true;
       this.lastTimestamp = performance.now();
@@ -340,6 +345,33 @@ export class Game {
     };
 
     on('ui:start', (options) => void this.startMatch(options));
+    on('ui:workshop-play', (data) => {
+      try {
+        registerWorkshopMap(data?.level);
+        void this.startMatch({ mapId: WORKSHOP_ID, mode:'practice' }).catch(() => this.ui.showToast({type:'warning',title:'Мастерская',message:'Не удалось запустить уровень.'}));
+      } catch (error) {
+        this.ui.showToast({type:'warning',title:'Мастерская',message:error.message});
+      }
+    });
+    on('ui:class-select', async ({classId, skillId}={}) => {
+      if (!this.state.is(GAME_STATES.MAIN_MENU)) return;
+      try {
+        const updated=await this.save.updateProfile(profile=>{
+          const level=levelFromExperience(profile.totalXp ?? profile.progression?.totalExperience);
+          const current=normalizeClassLoadout(profile.progression?.classLoadout,level);
+          if (classId && CLASS_ORDER.includes(classId)) profile.progression.classLoadout={classId,skillIds:current.classId===classId?current.skillIds:[]};
+          else if (skillId && CLASS_SKILLS.some(item=>item.id===skillId && item.classId===current.classId)) {
+            const selected=current.skillIds.includes(skillId);
+            const requested=selected ? current.skillIds.filter(id=>id!==skillId) : [...current.skillIds,skillId];
+            const next=normalizeClassLoadout({...current,skillIds:requested},level);
+            if (!selected && !next.skillIds.includes(skillId)) throw Error('Навык пока недоступен: проверьте уровень, точки и предшествующий навык.');
+            profile.progression.classLoadout=next;
+          }
+          return profile;
+        });
+        this.ui.setProfile?.(this.decorateProfile(updated));
+      } catch (error) { this.ui.showToast({type:'warning',title:'Классы',message:error.message??'Не удалось сохранить выбор.'}); }
+    });
     on('ui:resume', () => void this.resume());
     on('ui:restart', () => void this.restartMatch());
     on('ui:menu', () => void this.returnToMenu());
@@ -418,7 +450,7 @@ export class Game {
 
     on('director:hud', (hud) => {
       const parkour=this.player?.getParkourState?.() ?? {};
-      this.lastHud = { ...this.lastHud, ...hud, ...parkour, parkourEnabled:Boolean(this.arena?.mapConfig?.rift) };
+      this.lastHud = { ...this.lastHud, ...hud, ...parkour, parkourEnabled:Boolean(this.arena?.mapConfig?.rift), classState:this.player?.getClassState?.() };
       this.ui.updateHUD(this.lastHud);
       const objective = this.director?.objective;
       this.navigator?.update({
@@ -427,6 +459,11 @@ export class Game {
           ? this.director?.fragments?.find(fragment => fragment.visible)?.position ?? null
           : ['activate','hold','extract','checkpoint'].includes(objective?.type) ? objective.position : null,
       });
+    });
+    on('player:class-ability-started',state=>{
+      this.audio?.playEffect?.('dash',{gain:.25,pitch:1.13});
+      this.ui?.updateHUD?.({classState:state});
+      this.ui?.showToast?.({type:'info',title:state.name,message:state.ability,duration:1600});
     });
     on('director:interact', (interact) => {
       this.ui.updateHUD({ interact: interact ? { visible: true, label: interact.text, hold: interact.active, progress: interact.progress, key: 'KeyE' } : null });
@@ -680,14 +717,24 @@ export class Game {
     this.debug.registerCommand('filloverdrive', () => this.debug.hooks.fillOverdrive(), 'charge Overdrive');
   }
 
-  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic' } = {}) {
+  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic', chapterId = null } = {}) {
     if (this.disposed) return;
-    const modeOptions = { difficulty, tutorial, mapId: mapId ?? map ?? this.matchMapId, mode, dailyDate, scenarioId };
+    const modeOptions = { difficulty, tutorial, mapId: mapId ?? map ?? this.matchMapId, mode, dailyDate, scenarioId, chapterId };
+    if (modeOptions.mapId === WORKSHOP_ID && mode !== 'practice') modeOptions.mapId='night-district';
     let modeInfo;
     try { modeInfo = createModeInfo(modeOptions); }
     catch (error) {
       if (mode !== 'daily') throw error;
       modeInfo = createModeInfo({ ...modeOptions, dailyDate: undefined });
+    }
+    if (modeInfo.mode === 'story' && (!isCampaignChapterUnlocked(modeInfo.chapterId,this.save?.getProfile?.()?.progression?.campaignCompleted) || chapterId && !getCampaignChapter(chapterId))) {
+      this.ui.showToast({type:'warning',title:'Хроника',message:'Сначала завершите предыдущую главу.'});
+      return false;
+    }
+    if (modeInfo.mapId === WORKSHOP_ID) {
+      const custom=getWorkshopMap();
+      if (!custom || modeInfo.mode!=='practice') return false;
+      modeInfo=Object.freeze({...modeInfo,checkpointCount:custom.workshop.checkpointCount,title:'ПОЛИГОН // МАСТЕРСКАЯ',scenarioName:custom.name,description:'Пользовательская трасса без изменения прогресса.'});
     }
     this.input.clear();
     this.pointerLockWarningShown = false;
@@ -703,7 +750,8 @@ export class Game {
       this.returnToMenu({ show: false });
     }
     const nextMapId = modeInfo.mapId;
-    const mapChanged = nextMapId !== this.arena.mapId;
+    this.audio.setSoundscape?.(nextMapId);
+    const mapChanged = nextMapId !== this.arena.mapId || nextMapId===WORKSHOP_ID && getWorkshopMap()!==this.arena.mapConfig;
     this.matchMapId = nextMapId;
     if (mapChanged) {
       this.weapons.setEnabled(false);
@@ -724,6 +772,9 @@ export class Game {
     this.hitStop?.reset();
     this.adaptiveQualityReduced = false;
     this.lowFpsTime = 0;
+    this.highFpsTime=0;
+    this.adaptiveScale=1;
+    this.sceneManager?.setAdaptiveResolution?.(1);
     if (this.effects) this.effects.quality = this.settings.get('graphics.particles', 'medium');
     this.gameplayInput.reset();
     this.clearDebugVisuals();
@@ -733,6 +784,10 @@ export class Game {
     this.explosiveProps?.reset?.();
     this.player.setParkourEnabled?.(Boolean(this.arena.mapConfig.rift));
     this.player.reset(this.arena.getSafePlayerSpawn());
+    if(this.arena.mapConfig?.workshop) this.player.setLook?.(this.arena.mapConfig.workshop.spawnYaw,0);
+    const profile=this.save?.getProfile?.() ?? {};
+    const level=levelFromExperience(profile?.totalXp ?? profile?.progression?.totalExperience);
+    this.player.configureClassLoadout?.(profile?.progression?.classLoadout,{level,enabled:canUseClassLoadout(modeInfo,this.arena.mapConfig)});
     // Reset invulnerability after movement-only practice, including a direct retry.
     this.player.setInvincible?.(!modeInfo.combat);
     this.effects.reset();
@@ -761,6 +816,7 @@ export class Game {
     this.tutorialComplete = !this.matchTutorial;
     this.ui.setMode?.(modeInfo);
     this.ui.showHUD();
+    this.ui.updateHUD?.({ classState:this.player.getClassState?.(),storyTransmission:null });
     this.ui.showInputActivation?.({ fallback: this.input.isFallbackActive });
     if (this.input.isPointerLocked) this.ui.hideInputActivation?.();
     this.director.start();
@@ -859,7 +915,7 @@ export class Game {
     const result = { ...stats, victory };
     try {
       if (modeInfo.campaignProgress) progress = await this.achievements.finishRun(victory, stats);
-      else if (['trial', 'survival', 'daily'].includes(modeInfo.mode) && stats?.recordEligible !== false && this.director?.recordEligible !== false) {
+      else if (['trial', 'survival', 'daily', 'story', 'boss-rush', 'endless'].includes(modeInfo.mode) && stats?.recordEligible !== false && this.director?.recordEligible !== false) {
         progress = await this.save.recordModeResult?.(modeInfo, result) ?? progress;
       }
     } catch (error) {
@@ -867,7 +923,7 @@ export class Game {
       this.ui.showToast({ type: 'warning', title: 'Сохранение', message: 'Результат показан, но профиль не удалось обновить.' });
     }
     this.ui.profile = this.decorateProfile?.(this.save.getProfile()) ?? this.save.getProfile();
-    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, victory, cause, newBest: Boolean(progress.newBest), modeInfo });
+    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, xp:modeInfo.campaignProgress ? stats?.xp : 0, victory, cause, newBest: Boolean(progress.newBest), modeInfo });
   }
 
   restartMatch() {
@@ -875,7 +931,7 @@ export class Game {
     return this.startMatch({
       difficulty: this.matchDifficulty, mapId: this.matchMapId, tutorial: false,
       mode: modeInfo?.mode === 'tutorial' ? 'run' : modeInfo?.mode,
-      dailyDate: modeInfo?.dailyDate ?? undefined, scenarioId: modeInfo?.scenarioId ?? 'classic',
+      dailyDate: modeInfo?.dailyDate ?? undefined, scenarioId: modeInfo?.scenarioId ?? 'classic', chapterId:modeInfo?.chapterId,
     });
   }
 
@@ -884,6 +940,9 @@ export class Game {
     this.director?.stopRiftEvents?.();
     this.adaptiveQualityReduced = false;
     this.lowFpsTime = 0;
+    this.highFpsTime=0;
+    this.adaptiveScale=1;
+    this.sceneManager?.setAdaptiveResolution?.(1);
     if (this.effects) this.effects.quality = this.settings.get('graphics.particles', 'medium');
     if (this.director) this.director.running = false;
     this.weapons?.setEnabled(false);
@@ -962,6 +1021,9 @@ export class Game {
     this.arena?.applyVisualSettings?.(settings);
     this.adaptiveQualityReduced = false;
     this.lowFpsTime = 0;
+    this.highFpsTime=0;
+    this.adaptiveScale=1;
+    this.sceneManager?.setAdaptiveResolution?.(1);
     if (this.effects && settings.graphics?.particles) this.effects.quality = settings.graphics.particles;
     this.cameraFov?.applySettings(settings, { immediate: true });
     this.cameraShake?.applySettings(settings);
@@ -1043,6 +1105,7 @@ export class Game {
     let steps = 0;
     if (this.physicsAccumulator >= FIXED_STEP) {
       this.gameplayInput.beginStepBatch();
+      if (this.gameplayInput.wasPressed('classAbility')) this.player.activateClassAbility?.();
       if (!movementOnly && this.gameplayInput.wasPressed('overdrive')) this.momentum?.activateOverdrive?.();
     }
     while (this.physicsAccumulator >= FIXED_STEP && steps < MAX_SUB_STEPS && PLAYING_STATES.has(this.state.state)) {
@@ -1052,6 +1115,7 @@ export class Game {
         : 1;
       const worldDelta = FIXED_STEP * THREE.MathUtils.clamp(worldTimeScale, 0.5, 1);
       this.player.fixedUpdate(this.gameplayInput, FIXED_STEP);
+      this.arena.fixedUpdatePlatforms?.(FIXED_STEP);
       this.world.step(FIXED_STEP);
       this.traversalPads?.update?.(FIXED_STEP, this.player.position);
       if (!movementOnly) {
@@ -1168,8 +1232,8 @@ export class Game {
 
   updateAudioListener() {
     if (!this.audio.ready || !this.sceneManager?.camera) return;
-    const position = new THREE.Vector3();
-    const forward = new THREE.Vector3();
+    const position = this.audioListenerPosition ??= new THREE.Vector3();
+    const forward = this.audioListenerForward ??= new THREE.Vector3();
     this.sceneManager.camera.getWorldPosition(position);
     this.sceneManager.camera.getWorldDirection(forward);
     this.audio.setListener(position, forward);
@@ -1177,11 +1241,28 @@ export class Game {
 
   updateAdaptiveQuality(dt, fps) {
     if (!PLAYING_STATES.has(this.state.state) || !Number.isFinite(fps) || fps <= 0) return;
-    this.lowFpsTime = fps < adaptiveFpsThreshold(this.settings.get('graphics.fpsLimit', 0)) ? this.lowFpsTime + dt : Math.max(0, this.lowFpsTime - dt * 0.5);
-    if (this.lowFpsTime > 8 && !this.adaptiveQualityReduced && this.settings.get('graphics.particles') !== 'low') {
-      this.adaptiveQualityReduced = true;
-      this.effects.quality = 'low';
-      this.ui.showToast({ type: 'warning', title: 'АДАПТИВНОЕ КАЧЕСТВО', message: 'Плотность вторичных частиц временно снижена. Пользовательские настройки не изменены.', duration: 5200 });
+    const target=adaptiveFpsThreshold(this.settings.get('graphics.fpsLimit',0));
+    const auto=this.settings.get('graphics.adaptiveResolution',true);
+    this.lowFpsTime=fps<target ? this.lowFpsTime+dt : Math.max(0,this.lowFpsTime-dt*.5);
+    this.highFpsTime=fps>=target*1.23 ? (this.highFpsTime??0)+dt : 0;
+    if(this.lowFpsTime>8){
+      if(!this.adaptiveQualityReduced && this.settings.get('graphics.particles')!=='low'){
+        this.adaptiveQualityReduced=true;
+        this.effects.quality='low';
+        this.ui.showToast({type:'warning',title:'АДАПТИВНОЕ КАЧЕСТВО',message:'Временное снижение плотности частиц. Ваши настройки сохранены.',duration:3600});
+      }
+      if(auto && (this.adaptiveScale??1)>.72){
+        this.adaptiveScale=(this.adaptiveScale??1)>.86?.85:.72;
+        this.sceneManager?.setAdaptiveResolution?.(this.adaptiveScale);
+      }
+      this.lowFpsTime=0;
+      this.highFpsTime=0;
+    }
+    // Hysteresis and long recovery avoid resize thrashing; saved settings stay unchanged.
+    if(auto && this.highFpsTime>20 && (this.adaptiveScale??1)<1){
+      this.adaptiveScale=this.adaptiveScale<.8?.85:1;
+      this.sceneManager?.setAdaptiveResolution?.(this.adaptiveScale);
+      this.highFpsTime=0;
     }
   }
 

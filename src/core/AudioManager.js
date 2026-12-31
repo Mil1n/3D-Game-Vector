@@ -1,4 +1,5 @@
 import { EventBus } from './EventBus.js';
+import { AdaptiveScore, SCORE_PROFILES } from './AdaptiveScore.js';
 
 export const AUDIO_GROUPS = Object.freeze(['master', 'music', 'weapons', 'effects', 'environment', 'ui']);
 
@@ -102,6 +103,24 @@ export class AudioManager {
     this.muted = options.muted === true || suppliedAudio.muted === true;
     this.groups = {};
     this.ready = false;
+    this.score = null;
+    this.soundscapeMap = 'null-grid';
+    this.soundscapePhase = 'recon';
+    this.soundscapeMomentum = 0;
+    this.soundscapeOverdrive = false;
+    this.soundscapeState = null;
+    this.visibilityTarget = options.visibilityTarget ?? globalThis.document ?? null;
+    this.visibilityHandler = () => this.#updateSoundscape();
+    this.visibilityTarget?.addEventListener?.('visibilitychange', this.visibilityHandler);
+    const on = (name, handler) => this.eventBus.on?.(name, handler);
+    this.audioUnsubscribers = [
+      on('state:changed', ({ to }) => { this.soundscapeState = to; this.#updateSoundscape(); }),
+      on('director:phase', ({ phase }) => { this.soundscapePhase = phase; this.#updateSoundscape(); }),
+      on('momentum:changed', ({ state }) => {
+        this.soundscapeMomentum = Math.min(1, Math.max(0, Number(state?.momentum) / 100 || 0));
+        this.#updateSoundscape();
+      }),
+    ];
     if (options.autoUnlock !== false) this.installUnlockListeners(options.unlockTarget ?? globalThis.document ?? null);
   }
 
@@ -114,6 +133,7 @@ export class AudioManager {
       if (this.context.state === 'suspended') await this.context.resume();
       this.ready = this.context.state !== 'closed';
       if (this.ready) {
+        this.#updateSoundscape();
         this.removeUnlockListeners();
         this.eventBus.emit('audio:ready', { context: this.context });
       }
@@ -133,11 +153,13 @@ export class AudioManager {
     if (!this.context) return this.unlock();
     if (this.context.state === 'suspended') await this.context.resume();
     this.ready = this.context.state !== 'closed';
+    this.#updateSoundscape();
     return this.ready;
   }
 
   async suspend() {
     if (!this.context || this.context.state !== 'running') return false;
+    this.score?.setPaused(true);
     await this.context.suspend();
     return true;
   }
@@ -167,7 +189,9 @@ export class AudioManager {
       this.eventBus.emit('audio:blocked', { soundId });
       return null;
     }
-    if (this.context.state === 'suspended') void this.context.resume();
+    if (this.visibilityTarget?.hidden) return null;
+    if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
+    if (this.#active.size >= 48) return null;
 
     const resolvedId = ALIASES[soundId] ?? soundId;
     const preset = SOUND_PRESETS[resolvedId];
@@ -261,7 +285,7 @@ export class AudioManager {
 
     this.#active.add(handle);
     if (preset.loop) this.#loops.set(resolvedId, handle);
-    if (!preset.loop) {
+    {
       const lastSource = sources.at(-1);
       if (lastSource?.addEventListener) lastSource.addEventListener('ended', cleanup, { once: true });
       else if (lastSource) lastSource.onended = cleanup;
@@ -356,6 +380,17 @@ export class AudioManager {
   }
 
   setOverdriveActive(active, options = {}) {
+    const wasActive = this.soundscapeOverdrive;
+    this.soundscapeOverdrive = Boolean(active);
+    this.#updateSoundscape();
+    if (this.score?.music) {
+      this.stopOverdriveLoop();
+      if (options.cue !== false && wasActive !== Boolean(active)) {
+        if (active) this.playOverdriveStart(options.start ?? {});
+        else this.playOverdriveEnd(options.end ?? {});
+      }
+      return active ? this.score : Boolean(wasActive);
+    }
     if (active) {
       const alreadyActive = Boolean(this.#loops.get('overdriveLoop'));
       if (!alreadyActive && options.cue !== false) this.playOverdriveStart(options.start ?? {});
@@ -366,20 +401,42 @@ export class AudioManager {
     return stopped;
   }
 
-  startAmbience(options = {}) {
-    return this.#loops.get('ambience') ?? this.play('ambience', options);
+  setSoundscape(mapId) {
+    this.soundscapeMap = Object.hasOwn(SCORE_PROFILES, mapId) ? mapId : 'null-grid';
+    this.score?.setMap(this.soundscapeMap);
+    return this.soundscapeMap;
+  }
+
+  #updateSoundscape() {
+    if (!this.score) return;
+    const inactive = this.visibilityTarget?.hidden === true || this.context?.state !== 'running'
+      || (this.soundscapeState != null && !['Playing', 'Tutorial'].includes(this.soundscapeState));
+    this.score.setPaused(inactive);
+    const phase = { recon: .22, escalation: .52, shift: .65, hunt: .88, final: .72 }[this.soundscapePhase] ?? .33;
+    this.score.setEnergy(this.soundscapeOverdrive ? 1 : Math.min(0.94, phase + this.soundscapeMomentum * .35), this.soundscapeOverdrive);
+    if (!inactive) this.score.refresh();
+  }
+
+  startAmbience() {
+    if (!this.score || !this.ready) return null;
+    this.score.startAmbience();
+    this.#updateSoundscape();
+    return this.score;
   }
 
   stopAmbience() {
-    return this.#loops.get('ambience')?.stop(0.4) ?? false;
+    return this.score?.stopAmbience() ?? false;
   }
 
-  startMusic(options = {}) {
-    return this.#loops.get('music') ?? this.play('music', options);
+  startMusic() {
+    if (!this.score || !this.ready) return null;
+    this.score.startMusic();
+    this.#updateSoundscape();
+    return this.score;
   }
 
   stopMusic() {
-    return this.#loops.get('music')?.stop(0.6) ?? false;
+    return this.score?.stopMusic() ?? false;
   }
 
   setVolume(group, value) {
@@ -446,6 +503,8 @@ export class AudioManager {
 
   stopAll(group) {
     let count = 0;
+    if (!group || group === 'music') count += Number(this.stopMusic());
+    if (!group || group === 'environment') count += Number(this.stopAmbience());
     for (const handle of [...this.#active]) {
       if (!group || handle.group === group) count += Number(handle.stop());
     }
@@ -454,17 +513,31 @@ export class AudioManager {
 
   async dispose() {
     this.removeUnlockListeners();
+    this.visibilityTarget?.removeEventListener?.('visibilitychange', this.visibilityHandler);
+    this.audioUnsubscribers?.forEach(unsubscribe => unsubscribe?.());
     this.stopAll();
+    this.score?.dispose();
+    this.score = null;
     if (this.context && this.context.state !== 'closed') await this.context.close();
     this.context = null;
     this.groups = {};
+    this.#noiseBuffer = null;
     this.ready = false;
   }
 
   #buildGraph() {
     const master = this.context.createGain();
     master.gain.value = this.muted ? 0 : clamp01(this.volumes.master);
-    master.connect(this.context.destination);
+    if (this.context.createDynamicsCompressor) {
+      const limiter = this.context.createDynamicsCompressor();
+      limiter.threshold.value = -13;
+      limiter.knee.value = 14;
+      limiter.ratio.value = 8;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.18;
+      master.connect(limiter);
+      limiter.connect(this.context.destination);
+    } else master.connect(this.context.destination);
     this.groups.master = master;
     for (const group of AUDIO_GROUPS.slice(1)) {
       const node = this.context.createGain();
@@ -472,6 +545,8 @@ export class AudioManager {
       node.connect(master);
       this.groups[group] = node;
     }
+    this.score = new AdaptiveScore(this.context, this.groups, this.#getNoiseBuffer());
+    this.score.setMap(this.soundscapeMap);
   }
 
   #connectOutput(output, group, position, options) {

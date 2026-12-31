@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getCampaignChapter } from '../configs/campaignConfigs.js';
+import { ENEMY_CONFIGS } from '../configs/enemyConfigs.js';
 import { GAME_CONFIG } from '../configs/gameConfig.js';
 import { RiftEvents, RIFT_PROFILES } from './RiftEvents.js';
 import { createModeInfo, modeMetadata, modeRandom, SCENARIO_CONFIGS, SURVIVAL_WAVE_SECONDS } from '../configs/modeConfigs.js';
@@ -48,6 +50,11 @@ const INTERLUDE_COPY = Object.freeze({
     countdown: 'Эвакуация через',
   },
 });
+
+const BOSS_SEQUENCE = Object.freeze(['night-overseer', 'foundry-titan', 'frost-archon', 'orbital-leviathan']);
+const challengeModes = new Set(['boss-rush', 'endless']);
+const REST_SECONDS = 5;
+const endlessRoster = Object.freeze(['trooper','hunter','sentinel','skitter']);
 
 const AMBIENT_SHIFT_DELAY = 76;
 const AMBIENT_SHIFT_JITTER = 12;
@@ -208,10 +215,19 @@ export class RunDirector {
     this.riftProfile = this.tutorial ? null : RIFT_PROFILES[this.arena?.mapId] ?? null;
     this.scenario = SCENARIO_CONFIGS[this.modeInfo.scenarioId] ?? SCENARIO_CONFIGS.classic;
     this.random = this.modeInfo.seed !== null ? modeRandom(this.modeInfo.seed, 'director') : this.defaultRandom;
-    this.maxDurationSeconds = (this.modeInfo.combat && this.modeInfo.mode !== 'survival') ? this.campaignDurationSeconds + (this.riftProfile ? 120 : 0) : Infinity;
+    this.maxDurationSeconds = (this.modeInfo.combat && this.modeInfo.mode !== 'survival' && !challengeModes.has(this.modeInfo.mode)) ? this.campaignDurationSeconds + (this.riftProfile ? 120 : 0) : Infinity;
+    this.customCourse = this.modeInfo.mode === 'practice' && Boolean(this.arena?.mapConfig?.workshop) && Number.isInteger(this.modeInfo.checkpointCount) && this.modeInfo.checkpointCount > 0;
+    this.chapter = getCampaignChapter(this.modeInfo.chapterId);
+    this.storyPlayed = new Set();
+    this.storyTransmission = null;
+    this.roundsCompleted = 0;
+    this.roundTargets = new Set();
+    this.roundTotal = 0;
+    this.roundQueue = [];
+    this.roundRest = 0;
     this.checkpointsCompleted = 0;
     this.wave = 0;
-    this.recordEligible = true;
+    this.recordEligible = !this.customCourse;
     this.running = false;
     this.phase = PHASES.RECON;
     this.phaseTime = 0;
@@ -251,9 +267,9 @@ export class RunDirector {
     this.phaseTime = 0;
     this.matchTime = 0;
     if (!this.modeInfo.combat) {
-      if (this.modeInfo.mode === 'trial') this.setTrialCheckpoint();
+      if (this.modeInfo.mode === 'trial' || this.customCourse) this.setTrialCheckpoint();
       else this.objective = { type: 'practice', title: 'СВОБОДНАЯ ТРЕНИРОВКА', detail: 'Перемещайтесь по арене без противников и ограничений времени', progress: 0, position: this.player.position.clone(), radius: 0 };
-      this.objectiveVisual.visible = this.modeInfo.mode === 'trial';
+      this.objectiveVisual.visible = this.modeInfo.mode === 'trial' || this.customCourse;
       this.eventBus?.emit?.('director:phase', { phase: this.phase, label: this.modeInfo.title });
       this.eventBus?.emit?.('director:announcement', { title: this.modeInfo.title, detail: this.modeInfo.description, duration: 4 });
       this.pushHUD(true);
@@ -264,6 +280,11 @@ export class RunDirector {
       // Same initial encounters and subsequent ambient events as a normal run.
       this.enemySystem.spawn('trooper');
       this.enemySystem.spawn('trooper');
+      this.pushHUD(true);
+      return;
+    }
+    if (challengeModes.has(this.modeInfo.mode)) {
+      this.beginChallengeRound();
       this.pushHUD(true);
       return;
     }
@@ -278,6 +299,7 @@ export class RunDirector {
     this.enemySystem.spawn('trooper');
     this.eventBus?.emit?.('director:phase', { phase: this.phase, label: PHASE_LABELS[this.phase] });
     this.eventBus?.emit?.('director:announcement', { title: this.modeInfo.mode === 'daily' ? this.modeInfo.title : (this.riftProfile ? 'ВХОД // '+this.arena.mapConfig.name.toUpperCase() : 'ВХОД В НУЛЕВУЮ РЕШЁТКУ'), detail: this.modeInfo.scenarioId !== 'classic' ? this.modeInfo.scenarioName + ' // ' + this.modeInfo.scenarioDescription : 'Стабилизируйте узлы. Выживите. Эвакуируйтесь.', duration: 4 });
+    this.playStoryLine('recon');
     this.pushHUD(true);
   }
 
@@ -288,7 +310,7 @@ export class RunDirector {
     this.phaseTime += dt;
     this.riftEvents.update(dt);
     if (!this.modeInfo.combat) {
-      if (this.modeInfo.mode === 'trial') this.updateTrialCheckpoint();
+      if (this.modeInfo.mode === 'trial' || this.customCourse) this.updateTrialCheckpoint();
       if (this.running) {
         this.animateObjective(dt);
         this.refreshModeHUD(dt);
@@ -299,6 +321,7 @@ export class RunDirector {
       this.updateSurvival(dt);
       return;
     }
+    if (challengeModes.has(this.modeInfo.mode)) { this.updateChallenge(dt); return; }
     if (this.matchTime >= this.maxDurationSeconds) {
       this.matchTime = this.maxDurationSeconds;
       this.end(false, 'Окно эвакуации закрыто');
@@ -393,14 +416,102 @@ export class RunDirector {
     this.refreshModeHUD(dt);
   }
 
+  playStoryLine(phase) {
+    const line = this.chapter?.dialogue?.[phase];
+    if (!line || this.storyPlayed.has(phase)) return;
+    this.storyPlayed.add(phase);
+    this.storyTransmission = { ...line, chapterId: this.chapter.id, phase };
+    this.eventBus?.emit?.('director:story', this.storyTransmission);
+    this.eventBus?.emit?.('director:announcement', {
+      title: this.chapter.title + ' // ' + line.speaker.toUpperCase(),
+      detail: line.text, duration: 6,
+    });
+  }
+
+  beginChallengeRound() {
+    this.wave = this.roundsCompleted + 1;
+    this.phase = this.modeInfo.mode === 'boss-rush' ? PHASES.HUNT : PHASES.ESCALATION;
+    this.phaseTime = 0;
+    this.roundRest = 0;
+    this.roundTargets.clear();
+    const boss = this.modeInfo.mode === 'boss-rush';
+    this.roundQueue = boss
+      ? [BOSS_SEQUENCE[this.roundsCompleted]]
+      : Array.from({ length: Math.min(12, 3 + this.wave) }, (_, index) =>
+          endlessRoster[(index + Math.floor(this.wave / 2)) % Math.min(endlessRoster.length, 2 + Math.floor(this.wave / 2))]);
+    if (!boss && this.wave % 5 === 0) this.roundQueue[this.roundQueue.length - 1] = BOSS_SEQUENCE[(this.wave / 5 - 1) % BOSS_SEQUENCE.length];
+    this.roundTotal = this.roundQueue.length;
+    this.objective = {
+      type: 'challenge', title: boss ? `СТРАЖ ${this.wave}/${BOSS_SEQUENCE.length} // ${ENEMY_CONFIGS[this.roundQueue[0]].name.toUpperCase()}` : `НАТИСК // ВОЛНА ${this.wave}`,
+      detail: 'Раунд начался', progress: 0, position: this.player.position.clone(), radius: 0, duration: 1,
+    };
+    this.objectiveVisual.visible = false;
+    this.fillChallengeRound();
+    if (!this.running) return;
+    this.eventBus?.emit?.('director:phase', { phase: this.phase, label: this.objective.title });
+    this.eventBus?.emit?.('director:announcement', { title: this.objective.title, detail: boss ? 'Победите стража, чтобы открыть следующий раунд.' : 'Уничтожьте весь состав волны.', duration: 3.5 });
+  }
+
+  fillChallengeRound() {
+    // Limit live objects even in a long session. New targets enter as earlier
+    // targets fall. Only the exact spawned target IDs count toward the round.
+    while (this.roundQueue.length && this.roundTargets.size < 6
+      && (this.enemySystem.activeCount ?? 0) < 8) {
+      const type = this.roundQueue[0];
+      const position = this.modeInfo.mode === 'boss-rush' ? this.getObjectivePoint(2) : null;
+      const spawned = this.enemySystem.spawn(type, position);
+      if (!spawned?.id) { this.recordEligible = false; this.end(false, 'Не удалось создать противника'); return; }
+      this.roundQueue.shift();
+      this.roundTargets.add(spawned.id);
+    }
+  }
+
+  updateChallenge(dt) {
+    if ((this.player.health ?? 1) <= 0) { this.end(false, this.player.lastDamageCause ?? 'Попытка завершена'); return; }
+    this.comboTimer -= dt;
+    if (this.comboTimer <= 0 && this.combo > 1) this.combo = 1;
+    if (this.roundRest > 0) {
+      this.roundRest = Math.max(0, this.roundRest - dt);
+      if (this.roundRest <= 0) this.beginChallengeRound();
+      else this.objective.detail = `Следующий раунд через ${Math.ceil(this.roundRest)} с`;
+    } else {
+      this.fillChallengeRound();
+      if (!this.running) return;
+      const outstanding = this.roundQueue.length + this.roundTargets.size;
+      this.objective.progress = 1 - outstanding / this.roundTotal;
+      this.objective.detail = `Осталось целей: ${outstanding}/${this.roundTotal}`;
+      if (outstanding === 0) {
+        this.roundsCompleted += 1;
+        this.stats.objectives = this.roundsCompleted;
+        this.stats.score += 300 + Math.min(this.wave, 20) * 50;
+        if (this.modeInfo.mode === 'boss-rush' && this.roundsCompleted >= BOSS_SEQUENCE.length) {
+          this.end(true); return;
+        }
+        this.player.heal?.(this.modeInfo.mode === 'boss-rush' ? 45 : 24);
+        this.player.addArmor?.(24);
+        const kit = this.weaponSystem.weaponOrder;
+        const refill = this.modeInfo.mode === 'boss-rush' ? 100 : 55;
+        if (Array.isArray(kit) && kit.length) {
+          for (const id of kit) this.weaponSystem.addAmmo?.(refill, id);
+        } else this.weaponSystem.addAmmo?.(refill);
+        this.roundRest = REST_SECONDS;
+        this.objective.title = 'ПЕРЕДЫШКА // РЕСУРСЫ ВОССТАНОВЛЕНЫ';
+        this.objective.detail = `Следующий раунд через ${REST_SECONDS} с`;
+        this.requestUpgrade('НАГРАДА РАУНДА');
+      }
+    }
+    this.refreshModeHUD(dt);
+  }
+
   getModeMetadata() {
     return modeMetadata(this.modeInfo, {
-      checkpointsCompleted: this.checkpointsCompleted, wave: this.wave, recordEligible: this.recordEligible,
+      checkpointsCompleted: this.checkpointsCompleted, wave: this.wave, roundsCompleted: this.roundsCompleted, recordEligible: this.recordEligible,
     });
   }
 
   getPhaseLabel() {
     if (this.phase === PHASES.COMPLETE) return PHASE_LABELS[this.phase];
+    if (challengeModes.has(this.modeInfo.mode)) return this.objective?.title ?? this.modeInfo.title;
     if (this.modeInfo.mode === 'survival') return `ВОЛНА ${this.wave} // ВЫЖИВАНИЕ`;
     return this.modeInfo.combat ? PHASE_LABELS[this.phase] : this.modeInfo.title;
   }
@@ -560,6 +671,7 @@ export class RunDirector {
     else if (nextPhase === PHASES.HUNT) this.beginHunt();
     else if (nextPhase === PHASES.FINAL) this.beginFinal();
     else return false;
+    this.playStoryLine(nextPhase);
     return true;
   }
 
@@ -807,6 +919,9 @@ export class RunDirector {
 
   onEnemyKilled(event) {
     if (!this.running || !this.modeInfo.combat) return;
+    if (challengeModes.has(this.modeInfo.mode)) {
+      if (!this.roundTargets.delete(event.id)) return;
+    }
     this.stats.kills += 1;
     if (event.headshot) this.stats.headshots += 1;
     this.combo = this.comboTimer > 0 ? this.combo + 1 : 1;
@@ -873,7 +988,7 @@ export class RunDirector {
   }
 
   getShiftCountdown() {
-    if (!this.modeInfo.combat) return null;
+    if (!this.modeInfo.combat || challengeModes.has(this.modeInfo.mode)) return null;
     if (this.shift) return Math.max(0, this.shift.remaining);
     if (this.pendingTransition === PHASES.SHIFT) {
       return Math.max(0, this.getPhaseStart(PHASES.SHIFT) - this.matchTime);
@@ -928,6 +1043,7 @@ export class RunDirector {
       momentum,
       overdrive: momentum.overdrive,
       ...this.getModeMetadata(),
+      ...(this.storyTransmission ? { storyTransmission: this.storyTransmission } : {}),
       phase: this.getPhaseLabel(),
       shiftCountdown: this.getShiftCountdown(),
       matchTime: this.matchTime,
@@ -952,6 +1068,7 @@ export class RunDirector {
       score: this.stats.score,
       objectives: this.stats.objectives,
       ...(this.riftProfile?{rift: this.riftEvents.snapshot()}:{}),
+      ...(this.storyTransmission ? { storyTransmission: this.storyTransmission } : {}),
       difficulty: this.difficulty,
       bestStyleRank: momentum.bestRank ?? 'D',
       peakMomentum: Number.isFinite(Number(momentum.peakMomentum)) ? Number(momentum.peakMomentum) : 0,
@@ -963,6 +1080,7 @@ export class RunDirector {
 
   end(victory, cause = null) {
     if (!this.running) return;
+    if (victory) this.playStoryLine('complete');
     this.running = false;
     this.stopRiftEvents();
     this.phase = PHASES.COMPLETE;
@@ -976,8 +1094,8 @@ export class RunDirector {
   forceCompleteObjective() {
     if (!this.objective) return;
     if (!this.modeInfo.campaignProgress) this.recordEligible = false;
-    if (this.modeInfo.mode === 'trial') { this.advanceTrialCheckpoint(); return; }
-    if (this.modeInfo.mode === 'practice' || this.modeInfo.mode === 'survival') return;
+    if (this.modeInfo.mode === 'trial' || this.customCourse) { this.advanceTrialCheckpoint(); return; }
+    if (this.modeInfo.mode === 'practice' || this.modeInfo.mode === 'survival' || challengeModes.has(this.modeInfo.mode)) return;
     if (this.objective.type === 'survive') {
       this.matchTime = Math.min(this.objective.gateTime, this.maxDurationSeconds);
       if (this.matchTime >= this.maxDurationSeconds) this.end(false, 'Окно эвакуации закрыто');
@@ -989,6 +1107,8 @@ export class RunDirector {
   }
 
   forceShift() {
+    if (challengeModes.has(this.modeInfo.mode)) { this.recordEligible = false; return; }
+    if (this.chapter) this.recordEligible = false;
     if (!this.shift) this.beginRealityShift(false);
     if (this.shift) this.shift.remaining = 0;
   }

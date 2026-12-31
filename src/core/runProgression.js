@@ -1,3 +1,4 @@
+import { advanceCampaignProgress, isCampaignChapterUnlocked, getCampaignChapter } from '../configs/campaignConfigs.js';
 import {
   PROGRESSION_CONFIG, RUN_MODES, cosmeticUnlocks, isBetterRun, levelFromExperience,
   normalizeDailyKey, normalizeProgressionDetails, normalizeRunEntry, normalizeRunMode,
@@ -98,6 +99,7 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
   const dailyKey = normalizeDailyKey(modeInfo.dailyDate ?? modeInfo.dailyKey ?? result.dailyKey ?? result.dailyDate);
   const run = normalizeRunEntry({
     ...result, mode, dailyKey, id: modeInfo.runId ?? result.runId ?? result.id,
+    chapterId: modeInfo.chapterId ?? result.chapterId, roundsCompleted: result.roundsCompleted,
     mapId: modeInfo.mapId ?? result.mapId, difficulty: modeInfo.difficulty ?? result.difficulty,
     scenarioId: modeInfo.scenarioId ?? result.scenarioId, seed: modeInfo.seed ?? result.seed,
     at: now, xpEarned: result.xp ?? result.experience ?? result.xpEarned ?? 0,
@@ -105,6 +107,7 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
   const details = normalizeProgressionDetails(profile);
   const resultEnvelope = { profile, mode, summary: { ...run, xpEarned: 0 }, newBest: false, unlocked: [], accepted: false, duplicate: false, xpAwarded: 0 };
   if (result.recordEligible === false || modeInfo.recordEligible === false || mode === 'practice' || mode === 'daily' && !run.dailyKey || mode === 'trial' && run.victory && run.duration <= 0) return resultEnvelope;
+  if (mode === 'story' && (!run.chapterId || !isCampaignChapterUnlocked(run.chapterId, details.campaignCompleted) || getCampaignChapter(run.chapterId)?.mapId !== run.mapId)) return resultEnvelope;
   if (run.id && details.seenRunIds.includes(run.id)) return { ...resultEnvelope, duplicate: true };
 
   const existingDaily = mode === 'daily' ? details.dailyResults.find((entry) => entry.dailyKey === run.dailyKey) : null;
@@ -130,6 +133,7 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
     details.dailyCutoff = [details.dailyCutoff, ...discarded].filter(Boolean).sort().at(-1) ?? null;
     details.dailyResults = rows.slice(0, PROGRESSION_CONFIG.dailyLimit);
   }
+  if (mode === 'story' && run.victory) details.campaignCompleted = advanceCampaignProgress(details.campaignCompleted, run.chapterId);
   if (!dailyRetry) {
     details.runHistory = [run, ...details.runHistory].slice(0, PROGRESSION_CONFIG.historyLimit);
     const existing = details.modeStats[mode];
@@ -137,7 +141,7 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
       runs: sum(existing.runs, 1), wins: sum(existing.wins, Number(run.victory)),
       bestScore: mode === 'trial' ? Math.max(existing.bestScore, details.personalBests.trial?.score ?? 0) : Math.max(existing.bestScore, run.score),
       totalDuration: sum(existing.totalDuration, run.duration),
-      bestDuration: mode === 'survival' ? Math.max(existing.bestDuration, run.duration) :
+      bestDuration: ['survival','endless'].includes(mode) ? Math.max(existing.bestDuration, run.duration) :
         run.victory && run.duration > 0 ? (existing.bestDuration > 0 ? Math.min(existing.bestDuration, run.duration) : run.duration) : existing.bestDuration,
     };
   } else if (improvedDaily) {

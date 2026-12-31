@@ -1,4 +1,5 @@
 import { RIFT_MAPS } from './riftMaps.js';
+import { WORKSHOP_ID, getWorkshopMap } from '../world/workshopMap.js';
 const deepFreeze = (value) => {
   Object.freeze(value);
   for (const child of Object.values(value)) {
@@ -504,12 +505,15 @@ export const MAP_ALIASES = deepFreeze({
 export function resolveMapId(map = DEFAULT_MAP_ID) {
   const requested = typeof map === 'string' ? map : map?.id;
   const id = MAP_ALIASES[requested] ?? requested;
-  return MAP_CONFIGS[id] ? id : DEFAULT_MAP_ID;
+  if(id===WORKSHOP_ID && getWorkshopMap()) return WORKSHOP_ID;
+  return Object.hasOwn(MAP_CONFIGS,id) ? id : DEFAULT_MAP_ID;
 }
 
 export function resolveMapConfig(map = DEFAULT_MAP_ID) {
+  const id=resolveMapId(map);
+  if(id===WORKSHOP_ID) return getWorkshopMap();
   if (map && typeof map === 'object' && map.id && MAP_CONFIGS[map.id] === map) return map;
-  return MAP_CONFIGS[resolveMapId(map)];
+  return MAP_CONFIGS[id];
 }
 
 export default MAP_CONFIGS;

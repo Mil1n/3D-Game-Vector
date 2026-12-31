@@ -1,4 +1,6 @@
-import { DEFAULT_MAP_ID, MAP_ORDER, resolveMapId } from './mapConfigs.js';
+import { CAMPAIGN_CHAPTERS, getCampaignChapter } from './campaignConfigs.js';
+import { WORKSHOP_ID } from '../world/workshopMap.js';
+import { DEFAULT_MAP_ID, MAP_ORDER, resolveMapConfig, resolveMapId } from './mapConfigs.js';
 
 // Mode configuration is independent of the renderer and save layer. Daily
 // parameters only depend on an explicit UTC date and this versioned pool.
@@ -8,9 +10,12 @@ export const MODE_CONFIGS = Object.freeze({
   practice: Object.freeze({ label: 'Тренировка', title: 'СВОБОДНАЯ ТРЕНИРОВКА', description: 'Исследуйте арену в своём темпе: без противников, урона и наград кампании.', combat: false, campaignProgress: false }),
   trial: Object.freeze({ label: 'На время', title: 'ФАЗОВЫЙ МАРШРУТ', description: 'Пройдите пять контрольных точек по порядку. Учитывается активное время, без противников.', combat: false, campaignProgress: false }),
   survival: Object.freeze({ label: 'Выживание', title: 'БЕСКОНЕЧНЫЙ ЦИКЛ', description: 'Переживайте волны до окончания попытки. Отдельный рекорд времени и очков.', combat: true, campaignProgress: false }),
+  story: Object.freeze({ label: 'Кампания', title: 'ИСТОРИЯ // ПОСЛЕДНИЙ СИГНАЛ', description: 'Четыре связанные миссии с диалогами, фазовыми задачами и открытием следующих глав.', combat: true, campaignProgress: false }),
+  'boss-rush': Object.freeze({ label: 'Боссы', title: 'АРЕНА // ЧЕТЫРЕ СТРАЖА', description: 'Четыре разных стража по одному, с короткой передышкой и восстановлением между раундами.', combat: true, campaignProgress: false }),
+  endless: Object.freeze({ label: 'Натиск', title: 'НАТИСК // БЕЗ ПРЕДЕЛА', description: 'Зачищайте составы волн с возрастающей численностью; каждый пятый раунд — страж. Новая волна после победы.', combat: true, campaignProgress: false }),
   daily: Object.freeze({ label: 'Челлендж дня', title: 'ДНЕВНОЙ РАЗЛОМ', description: 'Общий сценарий, карта, сложность и seed на текущую дату UTC. Локальные результаты.', combat: true, campaignProgress: false }),
 });
-export const MODE_ORDER = Object.freeze(Object.keys(MODE_CONFIGS));
+export const MODE_ORDER = Object.freeze(['run', 'tutorial', 'practice', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless']);
 export const TRIAL_CHECKPOINT_COUNT = 5;
 export const SURVIVAL_WAVE_SECONDS = 60;
 
@@ -64,13 +69,17 @@ function pick(values, random) {
   const index = Number.isFinite(value) ? Math.min(values.length - 1, Math.max(0, Math.floor(value * values.length))) : 0;
   return values[index];
 }
-function makeInfo(mode, { mapId, difficulty, dailyDate = null, seed = null, scenarioId = 'classic' }) {
+function makeInfo(mode, { mapId, difficulty, dailyDate = null, seed = null, scenarioId = 'classic', chapter = null }) {
   const scenario = SCENARIO_CONFIGS[scenarioId];
+  const resolved = resolveMapId(mapId);
+  const custom = mode === 'practice' && resolved === WORKSHOP_ID;
   return Object.freeze({
-    mode, ...MODE_CONFIGS[mode], mapId: resolveMapId(mapId),
+    mode, ...MODE_CONFIGS[mode], mapId: resolved === WORKSHOP_ID && !custom ? DEFAULT_MAP_ID : resolved,
     difficulty: difficulties.includes(difficulty) ? difficulty : 'normal',
     dailyDate, seed, scenarioId, scenarioName: scenario.name, scenarioDescription: scenario.description,
-    checkpointCount: mode === 'trial' ? TRIAL_CHECKPOINT_COUNT : 0,
+    checkpointCount: custom ? resolveMapConfig(resolved).workshop.checkpointCount : mode === 'trial' ? TRIAL_CHECKPOINT_COUNT : 0,
+    ...(custom ? { title:'КОНСТРУКТОР // ТЕСТ ТРАССЫ',description:'Пройдите контрольные точки и финиш. Результат не сохраняется.' } : {}),
+    ...(chapter ? { chapterId: chapter.id, chapterTitle: chapter.title, chapterNumber: CAMPAIGN_CHAPTERS.indexOf(chapter) + 1, briefing: chapter.briefing } : {}),
   });
 }
 
@@ -86,11 +95,15 @@ export function getDailyChallenge(date = new Date()) {
   });
 }
 
-export function createModeInfo({ mode = null, tutorial = false, mapId = DEFAULT_MAP_ID, difficulty = 'normal', dailyDate, scenarioId = 'classic' } = {}, random = Math.random) {
+export function createModeInfo({ mode = null, tutorial = false, mapId = DEFAULT_MAP_ID, difficulty = 'normal', dailyDate, scenarioId = 'classic', chapterId } = {}, random = Math.random) {
   const selected = tutorial || mode === 'tutorial' ? 'tutorial' : own(MODE_CONFIGS, mode) ? mode : 'run';
   if (selected === 'daily') {
     // The menu always starts today's challenge; only a retry supplies a pinned UTC date.
     return getDailyChallenge(dailyDate ?? new Date());
+  }
+  if (selected === 'story') {
+    const chapter = getCampaignChapter(chapterId) ?? CAMPAIGN_CHAPTERS[0];
+    return makeInfo(selected, { mapId: chapter.mapId, difficulty, scenarioId: chapter.scenarioId, chapter });
   }
   const variant = selected === 'run'
     ? scenarioId === 'random' ? pick(SCENARIO_ORDER, random) : own(SCENARIO_CONFIGS, scenarioId) ? scenarioId : 'classic'
@@ -98,12 +111,12 @@ export function createModeInfo({ mode = null, tutorial = false, mapId = DEFAULT_
   return makeInfo(selected, { mapId, difficulty, scenarioId: variant });
 }
 
-export function modeMetadata(info, { checkpointsCompleted = 0, wave = 0, recordEligible = true } = {}) {
+export function modeMetadata(info, { checkpointsCompleted = 0, wave = 0, roundsCompleted = 0, recordEligible = true } = {}) {
   const config = info ?? createModeInfo();
   return {
     mode: config.mode, modeLabel: config.label, modeTitle: config.title, scenarioId: config.scenarioId,
     scenarioName: config.scenarioName, dailyDate: config.dailyDate, seed: config.seed,
     mapId: config.mapId, difficulty: config.difficulty, checkpointsCompleted, checkpointCount: config.checkpointCount,
-    wave, campaignProgress: config.campaignProgress, recordEligible: Boolean(recordEligible),
+    wave, roundsCompleted, ...(config.chapterId ? { chapterId: config.chapterId, chapterTitle: config.chapterTitle, chapterNumber: config.chapterNumber, briefing: config.briefing } : {}), campaignProgress: config.campaignProgress, recordEligible: Boolean(recordEligible),
   };
 }
