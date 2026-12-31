@@ -1,4 +1,5 @@
 import { RIFT_MAPS } from './riftMaps.js';
+import { NIGHT_CITY } from './nightCity.js';
 import { WORKSHOP_ID, getWorkshopMap } from '../world/workshopMap.js';
 const deepFreeze = (value) => {
   Object.freeze(value);
@@ -487,6 +488,7 @@ export const MAP_CONFIGS = deepFreeze({
   [ZENITH_FORGE.id]: ZENITH_FORGE,
   [FRACTURE_YARD.id]: FRACTURE_YARD,
   ...Object.fromEntries(RIFT_MAPS.map(map=>[map.id,map])),
+  [NIGHT_CITY.id]: NIGHT_CITY,
 });
 
 export const MAP_ORDER = deepFreeze([
@@ -494,6 +496,7 @@ export const MAP_ORDER = deepFreeze([
   ZENITH_FORGE.id,
   FRACTURE_YARD.id,
   ...RIFT_MAPS.map(map=>map.id),
+  NIGHT_CITY.id,
 ]);
 
 export const MAP_ALIASES = deepFreeze({

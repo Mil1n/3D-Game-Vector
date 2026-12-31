@@ -3,6 +3,7 @@ import './styles/navigator.css';
 import './styles/workshop.css';
 import './styles/armory.css';
 import './styles/evolution.css';
+import './styles/rebirth.css';
 import './styles/evolution-shell.css';
 import { Game } from './core/Game.js';
 

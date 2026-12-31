@@ -1,3 +1,4 @@
+import { normalizeModelCustomizations } from '../core/modelCustomizations.js';
 import { normalizeArmory, getArmoryState } from '../core/armoryEconomy.js';
 import { MAP_ORDER } from './mapConfigs.js';
 import { normalizeClassLoadout } from './classConfigs.js';
@@ -12,7 +13,7 @@ export const PROGRESSION_CONFIG = Object.freeze({
   masterySelectionLimit: 3,
 });
 
-export const RUN_MODES = Object.freeze(['normal', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition']);
+export const RUN_MODES = Object.freeze(['normal', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition', 'raid']);
 const safeNumber = (value, limit = Number.MAX_SAFE_INTEGER) => {
   const number = typeof value === 'number' || typeof value === 'string' ? Number(value) : 0;
   return Number.isFinite(number) ? Math.min(limit, Math.max(0, number)) : 0;
@@ -59,6 +60,7 @@ export function normalizeRunEntry(value = {}, modeHint) {
     scenarioId: safeText(value.scenarioId), wave: count(value.wave),
     chapterId: mode === 'story' && getCampaignChapter(value.chapterId)?.id === value.chapterId ? value.chapterId : null,
     roundsCompleted: count(value.roundsCompleted),
+    ...(mode==='raid'?{raidBanked:Math.min(100,count(value.raidBanked)),raidExtracted:value.raidExtracted===true,raidCachesCollected:Math.min(25,count(value.raidCachesCollected))}:{}),
     ...(mode==='expedition'?{expeditionBranch:['archive','resonance'].includes(value.expeditionBranch)?value.expeditionBranch:null,expeditionCompleted:Math.min(5,count(value.expeditionCompleted))}:{}),
     checkpointsCompleted: count(value.checkpointsCompleted), checkpointCount: count(value.checkpointCount),
   };
@@ -230,7 +232,7 @@ export function normalizeProgressionDetails(profile = {}) {
   const modeStats = normalizeModeStats(source.modeStats, profile, personalBests, runHistory);
   const mastery = masteryWithState(modeStats, dailyResults, source.mastery);
   const seenRunIds = [...new Set([...unique(source.seenRunIds), ...runHistory.map((entry) => entry.id).filter(Boolean)])].slice(0, PROGRESSION_CONFIG.recentRunIdLimit);
-  return { armory:normalizeArmory(source.armory), loadout, mastery, runHistory, personalBests, mapBests, dailyResults, modeStats, seenRunIds, dailyCutoff, campaignCompleted: normalizeCampaignProgress(source.campaignCompleted), classLoadout: normalizeClassLoadout(source.classLoadout,level) };
+  return { modelCustomizations:normalizeModelCustomizations(source.modelCustomizations), armory:normalizeArmory(source.armory), loadout, mastery, runHistory, personalBests, mapBests, dailyResults, modeStats, seenRunIds, dailyCutoff, campaignCompleted: normalizeCampaignProgress(source.campaignCompleted), classLoadout: normalizeClassLoadout(source.classLoadout,level) };
 }
 
 export function getCosmeticCatalog(profile = {}) {

@@ -19,6 +19,8 @@ export const DEFAULT_BINDINGS = freezeBindings({
   reload: ['KeyR'],
   overdrive: ['KeyF'],
   classAbility: ['KeyV'],
+  cityInteract: ['KeyG'],
+  inspect: ['KeyX'],
   weapon1: ['Digit1'],
   weapon2: ['Digit2'],
   weapon3: ['Digit3'],

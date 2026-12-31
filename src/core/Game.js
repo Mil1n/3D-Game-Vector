@@ -1,3 +1,5 @@
+import { CityInteractionSystem } from '../world/CityInteractionSystem.js';
+import { normalizeModelCustomizations } from './modelCustomizations.js';
 import { getArmoryState } from './armoryEconomy.js';
 import { canUseClassLoadout, normalizeClassLoadout, CLASS_ORDER, CLASS_SKILLS } from '../configs/classConfigs.js';
 import { levelFromExperience } from '../configs/progressionConfig.js';
@@ -301,6 +303,7 @@ export class Game {
       hitReactionIntensity: settings.gameplay.enemyHitReaction,
       reducedMotion: settings.accessibility.reducedMotion,
     });
+    this.cityInteractions = new CityInteractionSystem({scene:this.sceneManager.scene,world:this.world,arena:this.arena,eventBus:this.eventBus,player:this.player,enemySystem:this.enemies,mapConfig:this.arena.mapConfig});
     this.explosiveProps = new ExplosivePropSystem({
       scene: this.sceneManager.scene,
       world: this.world,
@@ -391,6 +394,21 @@ export class Game {
         this.ui.armoryView?.complete({ok:false,reason:'internal',state:this.save.getArmoryState?.()});
       }
     });
+    on('ui:rebirth-action',async payload=>{
+      if(!this.state.is(GAME_STATES.MAIN_MENU))return;
+      if(payload?.action==='raid-start'){void this.startMatch(payload);return;}
+      if(payload?.action==='practice-start'){void this.startMatch({mode:'practice',mapId:'night-city',difficulty:payload.difficulty});return;}
+      if(payload?.action==='ornament-save'){
+        try {
+          const updated=await this.save.setModelOrnaments(payload.scope,{emblem:payload.emblem,accent:payload.accent});
+          this.applyWeaponSkins(updated);
+          this.ui.profile=this.decorateProfile(updated);
+          this.ui.rebirthView?.setData({customizationState:{ornaments:normalizeModelCustomizations(updated.progression.modelCustomizations)}});
+          this.ui.rebirthView?.complete?.({ok:true,customizationState:{ornaments:normalizeModelCustomizations(updated.progression.modelCustomizations)}});
+          this.ui.showToast({type:'success',title:'Облик сохранён',message:'Дополнение применено к модели.'});
+        }catch(error){this.ui.rebirthView?.complete?.({ok:false});this.ui.showToast({type:'warning',title:'Облик',message:'Не удалось сохранить оформление.'});}
+      }
+    });
     on('ui:armory-open',()=>{
       this.returnToMenu();
       this.ui.showArmory?.();
@@ -478,9 +496,10 @@ export class Game {
       this.ui.updateHUD(this.lastHud);
       const objective = this.director?.objective;
       this.navigator?.update({
+        raidMarkers:this.matchModeInfo?.mode==='raid'?this.director.raidMarkers:[],
         mapId: this.matchMapId, position: this.player?.position, yaw: this.player?.yaw,
         alternatives: objective?.type==='route-choice'?objective.choices:[],
-        target: objective?.type === 'collect'
+        target: this.matchModeInfo?.mode==='raid'?null:objective?.type === 'collect'
           ? this.director?.fragments?.find(fragment => fragment.visible)?.position ?? null
           : ['activate','hold','extract','checkpoint'].includes(objective?.type) ? objective.position : null,
       });
@@ -490,6 +509,13 @@ export class Game {
       this.ui?.updateHUD?.({classState:state});
       this.ui?.showToast?.({type:'info',title:state.name,message:state.ability,duration:1600});
     });
+    on('director:raid',(raid={})=>{
+      const count=Array.isArray(raid.artifactIds)?raid.artifactIds.length:0;
+      if(count>(this.lastRaidArtifactCue??0))this.audio?.playUI?.('raidArtifact');
+      this.lastRaidArtifactCue=count;
+    });
+    on('city:door-moving',({position}={})=>this.audio?.play?.('cityDoor',{position,gain:.75}));
+    on('city:lift-called',({position}={})=>this.audio?.play?.('cityLift',{position,gain:.75}));
     on('director:interact', (interact) => {
       this.ui.updateHUD({ interact: interact ? { visible: true, label: interact.text, hold: interact.active, progress: interact.progress, key: 'KeyE' } : null });
     });
@@ -746,14 +772,14 @@ export class Game {
     this.debug.registerCommand('filloverdrive', () => {this.economyEligible=false;return this.debug.hooks.fillOverdrive();}, 'charge Overdrive');
   }
 
-  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic', chapterId = null, expeditionSeed } = {}) {
+  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic', chapterId = null, expeditionSeed, raidSeed } = {}) {
     if (this.disposed) return;
-    const modeOptions = { difficulty, tutorial, mapId: mapId ?? map ?? this.matchMapId, mode, dailyDate, scenarioId, chapterId, expeditionSeed };
+    const modeOptions = { difficulty, tutorial, mapId: mapId ?? map ?? this.matchMapId, mode, dailyDate, scenarioId, chapterId, expeditionSeed, raidSeed };
     if (modeOptions.mapId === WORKSHOP_ID && mode !== 'practice') modeOptions.mapId='night-district';
     let modeInfo;
     try { modeInfo = createModeInfo(modeOptions); }
     catch (error) {
-      if (mode === 'expedition') {this.ui.showToast({type:'warning',title:'Экспедиция',message:'Некорректный код маршрута.'});return false;}
+      if (mode === 'expedition'||mode==='raid') {this.ui.showToast({type:'warning',title:mode==='raid'?'Рейд':'Экспедиция',message:'Некорректный код маршрута.'});return false;}
       if (mode !== 'daily') throw error;
       modeInfo = createModeInfo({ ...modeOptions, dailyDate: undefined });
     }
@@ -787,7 +813,9 @@ export class Game {
       this.weapons.setEnabled(false);
       this.enemies.reset();
       this.effects.reset();
+      this.cityInteractions?.setMap(null);
       this.arena.setMap(this.matchMapId, { rebuild: true });
+      this.cityInteractions?.setMap(this.arena.mapConfig);
       this.sceneManager.setMapPresentation?.(this.arena.mapConfig);
       this.traversalPads?.setMap?.(this.arena.mapConfig);
       this.arenaHazards?.setMap?.(this.arena.mapConfig);
@@ -823,7 +851,8 @@ export class Game {
     this.effects.reset();
     this.enemies.reset();
     this.enemies.setDifficulty(this.matchDifficulty);
-    this.enemies.setExpeditionAI?.(modeInfo.mode === 'expedition');
+    this.cityInteractions?.reset();
+    this.enemies.setExpeditionAI?.(['expedition','raid'].includes(modeInfo.mode));
     if (modeInfo.seed !== null) {
       this.enemies.random = modeRandom(modeInfo.seed, 'npc');
       this.upgrades.random = modeRandom(modeInfo.seed, 'upgrades');
@@ -855,13 +884,13 @@ export class Game {
     void pending.then(ticket=>{
       if(this.economyRunPromise===pending){this.economyRunReady=Boolean(ticket);if(!ticket)this.economyEligible=false;}
     });
-    this.lastHud = {};
+    this.lastHud = {};this.cityPromptKey=null;this.lastRaidArtifactCue=0;
     this.tutorialStep = 0;
     this.tutorialMovement = 0;
     this.tutorialComplete = !this.matchTutorial;
     this.ui.setMode?.(modeInfo);
     this.ui.showHUD();
-    this.ui.updateHUD?.({ classState:this.player.getClassState?.(),storyTransmission:null,coinPending:null });
+    this.ui.updateHUD?.({ classState:this.player.getClassState?.(),storyTransmission:null,coinPending:null,cityInteract:null,raid:null });
     this.ui.showInputActivation?.({ fallback: this.input.isFallbackActive });
     if (this.input.isPointerLocked) this.ui.hideInputActivation?.();
     this.director.start();
@@ -969,7 +998,7 @@ export class Game {
         chapterId:modeInfo.chapterId, dailyDate:modeInfo.dailyDate, scenarioId:modeInfo.scenarioId,
         economyRunId, economyEligible:eligible, economyKills };
       if (modeInfo.campaignProgress) progress = await this.achievements.finishRun(victory, result);
-      else if (['trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition'].includes(modeInfo.mode)) {
+      else if (['trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition','raid'].includes(modeInfo.mode)) {
         // Even a disqualified attempt must consume the ticket without credit.
         if (stats?.recordEligible!==false && this.director?.recordEligible!==false) progress=await this.save.recordModeResult?.(modeInfo,result)??progress;
         else if(economyRunId) await this.save.cancelEconomyRun?.(economyRunId);
@@ -979,7 +1008,7 @@ export class Game {
       this.ui.showToast({ type: 'warning', title: 'Сохранение', message: 'Результат показан, но профиль не удалось обновить.' });
     }
     this.ui.profile = this.decorateProfile?.(this.save.getProfile()) ?? this.save.getProfile();
-    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, xp:modeInfo.campaignProgress ? stats?.xp : 0, victory, cause, newBest: Boolean(progress.newBest), coinsAwarded:progress.coinsAwarded??0, contractsAwarded:progress.contractsAwarded??[], modeInfo });
+    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, xp:modeInfo.campaignProgress ? stats?.xp : 0, victory, cause, newBest: Boolean(progress.newBest), coinsAwarded:progress.coinsAwarded??0, contractsAwarded:progress.contractsAwarded??[],raidBankedAwarded:progress.raidBankedAwarded??0,raidArtifactsAwarded:progress.raidArtifactsAwarded??[], modeInfo });
   }
 
   restartMatch() {
@@ -987,7 +1016,7 @@ export class Game {
     return this.startMatch({
       difficulty: this.matchDifficulty, mapId: this.matchMapId, tutorial: false,
       mode: modeInfo?.mode === 'tutorial' ? 'run' : modeInfo?.mode,
-      dailyDate: modeInfo?.dailyDate ?? undefined, scenarioId: modeInfo?.scenarioId ?? 'classic', chapterId:modeInfo?.chapterId, expeditionSeed:modeInfo?.mode==='expedition'?modeInfo.seed:undefined,
+      dailyDate: modeInfo?.dailyDate ?? undefined, scenarioId: modeInfo?.scenarioId ?? 'classic', chapterId:modeInfo?.chapterId, expeditionSeed:modeInfo?.mode==='expedition'?modeInfo.seed:undefined,raidSeed:modeInfo?.mode==='raid'?modeInfo.seed:undefined,
     });
   }
 
@@ -1093,6 +1122,7 @@ export class Game {
     this.enemies?.setHitReactionIntensity(settings.gameplay.enemyHitReaction, settings.accessibility.reducedMotion);
     this.player?.setRecoilIntensity(settings.gameplay.weaponRecoil, settings.accessibility.reducedMotion);
     this.weapons?.setRecoilIntensity(settings.gameplay.weaponRecoil, settings.accessibility.reducedMotion);
+    this.weapons?.setInspectReducedMotion?.(settings.accessibility.reducedMotion);
     this.weapons?.setAutoReloadEnabled?.(settings.controls.autoReload??true);
     this.weapons?.setSwayIntensity?.(settings.gameplay.weaponSway, settings.accessibility.reducedMotion);
     this.player?.setSlideTiltIntensity?.(settings.gameplay.slideTilt, settings.accessibility.reducedMotion);
@@ -1109,6 +1139,7 @@ export class Game {
   applyWeaponSkins(profile = {}) {
     const {equipped}=getArmoryState(profile);
     for(const [weaponId,skinId] of Object.entries(equipped)) this.weapons?.setWeaponSkin?.(weaponId,skinId);
+    for(const [weaponId,ornaments] of Object.entries(normalizeModelCustomizations(profile.progression?.modelCustomizations)))this.weapons?.setWeaponOrnaments?.(weaponId,ornaments);
   }
 
   decorateProfile(profile = {}) {
@@ -1170,6 +1201,7 @@ export class Game {
     let steps = 0;
     if (this.physicsAccumulator >= FIXED_STEP) {
       this.gameplayInput.beginStepBatch();
+      if(this.gameplayInput.wasPressed('cityInteract'))this.cityInteractions?.interact(this.player.position);
       if (this.gameplayInput.wasPressed('classAbility')) this.player.activateClassAbility?.();
       if (!movementOnly && this.gameplayInput.wasPressed('overdrive')) this.momentum?.activateOverdrive?.();
     }
@@ -1180,6 +1212,7 @@ export class Game {
         : 1;
       const worldDelta = FIXED_STEP * THREE.MathUtils.clamp(worldTimeScale, 0.5, 1);
       this.player.fixedUpdate(this.gameplayInput, FIXED_STEP);
+      this.cityInteractions?.fixedUpdate(FIXED_STEP,this.player.position);
       this.arena.fixedUpdatePlatforms?.(FIXED_STEP);
       this.world.step(FIXED_STEP);
       this.traversalPads?.update?.(FIXED_STEP, this.player.position);
@@ -1190,6 +1223,9 @@ export class Game {
         this.enemies.update(worldDelta);
       }
       this.director.update(worldDelta, this.gameplayInput);
+      const cityPrompt=this.cityInteractions?.getPrompt(this.player.position)??null;
+      const promptKey=cityPrompt?cityPrompt.id+'|'+cityPrompt.label+'|'+cityPrompt.available:'';
+      if(promptKey!==this.cityPromptKey){this.cityPromptKey=promptKey;this.ui?.updateHUD?.({cityInteract:cityPrompt});}
       this.effects.update(FIXED_STEP);
       this.arena.update(worldDelta, this.player.position);
       this.momentum?.update?.(FIXED_STEP, {
@@ -1481,6 +1517,7 @@ export class Game {
     this.effects?.dispose();
     this.arenaHazards?.dispose();
     this.explosiveProps?.dispose();
+    this.cityInteractions?.dispose();
     this.player?.dispose();
     this.traversalPads?.dispose();
     this.arena?.dispose();

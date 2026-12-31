@@ -14,3 +14,17 @@
 @media(max-width:460px){.evolution-banner-actions .button-compact{font-size:11px}.evolution-banner-actions .profile-link{font-size:11px}}
 .evolution-banner-actions .profile-link{width:auto;min-width:118px;flex:0 0 auto;justify-content:center;text-align:center;padding:9px 14px}
 .evolution-banner-actions .button-compact{min-height:34px;border-radius:6px;padding:8px 13px}
+.rebirth-banner .banner-copy{max-width:570px}
+.rebirth-banner .evolution-banner-actions{gap:9px}
+.rebirth-banner .evolution-banner-actions .profile-link{min-width:90px}
+.mode-option[data-value=raid]{border-color:#e4b575;background:linear-gradient(135deg,#594232,#182731)}
+.city-interact{position:absolute;left:50%;bottom:22%;translate:-50% 0;max-width:min(390px,85vw);display:flex;align-items:center;gap:10px;padding:8px 13px;border:1px solid #65ddd0;border-radius:8px;background:#071821de;color:#e3faf7;z-index:5;pointer-events:none}
+.city-interact[hidden]{display:none}
+.city-interact kbd{font:700 12px monospace;border:1px solid #9af4de;padding:5px 7px;border-radius:4px;color:#b5ffe9}
+.city-interact strong{font-size:12px}
+.city-interact.is-unavailable{border-color:#e0ad7b;color:#ffddbb}
+@media(max-width:600px){.city-interact{bottom:28%;padding:5px 8px;gap:5px}.city-interact strong{font-size:10px}}
+/* Raid has no timed phase shift; use its own objective/exit information. */
+.ui-root[data-gameplay-mode="raid"] [data-hud-panel="anomaly"]{display:none}
+.ui-root[data-gameplay-mode="raid"] .hud-mode{top:var(--hud-pad,24px)}
+@media(max-width:600px){.ui-root[data-gameplay-mode="raid"] .hud-mode{top:72px}}

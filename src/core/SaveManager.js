@@ -1,3 +1,6 @@
+import { normalizeModelCustomizations } from './modelCustomizations.js';
+import { getRaidInventory } from './raidInventory.js';
+import { WEAPON_ORDER } from '../configs/weaponConfigs.js';
 import { getContractState } from './contracts.js';
 import { beginArmoryRun, cancelArmoryRun, applyArmoryAction, getArmoryState } from './armoryEconomy.js';
 import { EventBus } from './EventBus.js';
@@ -455,6 +458,14 @@ export class SaveManager {
     return result;
   }
 
+  getRaidInventory() { return getRaidInventory(this.getProfile() ?? {}); }
+  async setModelOrnaments(scope, ornaments, id=DEFAULT_PROFILE_ID) {
+    if(!WEAPON_ORDER.includes(scope))throw new RangeError('Неизвестная модель.');
+    return this.updateProfile(profile=>{
+      profile.progression.modelCustomizations=normalizeModelCustomizations({...profile.progression.modelCustomizations,[scope]:ornaments});
+      return profile;
+    },id);
+  }
   getContractState() { return getContractState(this.getProfile() ?? {}); }
 
   getArmoryState() { return getArmoryState(this.getProfile() ?? {}); }

@@ -1,4 +1,7 @@
 import { applyWeaponSkin } from '../visuals/weaponSkins.js';
+import { applyWeaponOrnaments, restoreOrnamentAccent, animateWeaponOrnaments, disposeWeaponOrnaments } from '../visuals/weaponOrnaments.js';
+import { DEFAULT_ORNAMENTS, sanitizeWeaponOrnaments } from '../configs/ornamentConfigs.js';
+import { ALL_SKIN_BY_ID } from '../configs/skinConfigs.js';
 import * as THREE from 'three';
 import { sculptedBox, profileShell, curledGlove, tintGeometry, segmentedSleeve, VIEWMODEL_LAYER } from '../visuals/modelArt.js';
 import { isEliteEnemy } from '../configs/enemyConfigs.js';
@@ -47,6 +50,7 @@ function resolveConfig(id) {
 export function createWeaponModel(config) {
   const group = new THREE.Group();
   group.name = `Viewmodel ${config.id}`;
+  group.userData.ornamentModelId = config.id;
   const weaponColor = config.color ?? 0x5ee7ff;
   const art = {
     carbine: { shell: 0x627d8b, plate: 0xa2b4b8, shadow: 0x18272e, style: 'ceramic' },
@@ -494,6 +498,9 @@ export class WeaponSystem {
     this.slideTiltIntensity = 0.75;
     this.swayIntensity = 0.8;
     this.adsAmount = 0;
+    this.inspectRemaining = 0;
+    this.inspectDuration = 1.65;
+    this.inspectReducedMotion = false;
     this.triggerReleased = true;
     this.firePressConsumed = false;
     this.fireBufferRemaining = 0;
@@ -530,11 +537,47 @@ export class WeaponSystem {
 
   // Cosmetics are per model and never alter mechanical state or operator gloves.
   setWeaponSkin(weaponId, skinId = 'default') {
-    return applyWeaponSkin(this.models.get(weaponId), skinId);
+    const model=this.models.get(weaponId);
+    if(!model)return false;
+    restoreOrnamentAccent(model);
+    const applied=applyWeaponSkin(model,skinId);
+    if(model.userData.ornaments)applyWeaponOrnaments(model,model.userData.ornaments);
+    return applied;
   }
 
   getWeaponSkin(weaponId) {
     return this.models.get(weaponId)?.userData.skinId ?? 'default';
+  }
+
+  setWeaponOrnaments(weaponId, value = DEFAULT_ORNAMENTS) {
+    return applyWeaponOrnaments(this.models.get(weaponId), value);
+  }
+
+  getWeaponOrnaments(weaponId) {
+    return sanitizeWeaponOrnaments(this.models.get(weaponId)?.userData.ornaments);
+  }
+
+  setInspectReducedMotion(enabled = false) {
+    this.inspectReducedMotion=enabled===true;
+    if(this.inspectReducedMotion)this.cancelInspect();
+  }
+
+  inspectWeapon() {
+    if(this.disposed||!this.enabled||this.reloadRemaining>0||this.adsAmount>.1||this.inspectRemaining>0)return false;
+    this.inspectRemaining=this.inspectReducedMotion ? 0 : this.inspectDuration;
+    const skinId=this.getWeaponSkin(this.currentId);
+    this.audio?.playUI?.('uiClick',{pitch:1.13,gain:.45});
+    this.eventBus?.emit?.('weapon:inspect',{weapon:this.currentId,skinId,rarity:ALL_SKIN_BY_ID[skinId]?.rarity??'default',ornaments:this.getWeaponOrnaments(this.currentId),duration:this.inspectRemaining});
+    return true;
+  }
+
+  getInspectState() {return {active:this.inspectRemaining>0,remaining:this.inspectRemaining,duration:this.inspectDuration,reducedMotion:this.inspectReducedMotion};}
+
+  cancelInspect() {
+    if(!(this.inspectRemaining>0))return false;
+    this.inspectRemaining=0;
+    if(this.currentModel&&!this.disposed)this.animateModel(0,{snap:true});
+    return true;
   }
 
   // Cosmetic-only operator finish; weapon materials and simulation stay unchanged.
@@ -604,6 +647,7 @@ export class WeaponSystem {
     this.enabled = Boolean(enabled);
     if (this.enabled && !wasEnabled) this.primeEquipPose(this.currentModel);
     if (!this.enabled) {
+      this.cancelInspect();
       this.clearInputBuffer();
       this.clearViewmodelMotion();
       this.restoreModelParts(this.currentModel);
@@ -822,6 +866,7 @@ export class WeaponSystem {
     this.cooldownKind = null;
     this.reloadRemaining = 0;
     this.reloadDuration = 0;
+    this.inspectRemaining = 0;
     this.recoilKick = 0;
     this.clearViewmodelMotion({ snap: false });
     this.adsAmount = 0;
@@ -949,6 +994,10 @@ export class WeaponSystem {
     }
 
     const aiming = Boolean(input.isDown?.('aim'));
+    const interruptInspection=aiming||input.isDown?.('fire')||input.wasPressed?.('fire')||input.wasPressed?.('reload')||this.reloadRemaining>0;
+    if(interruptInspection)this.cancelInspect();
+    else if(input.wasPressed?.('inspect'))this.inspectWeapon();
+    if(this.inspectRemaining>0)this.inspectRemaining=Math.max(0,this.inspectRemaining-dt);
     this.adsAmount = THREE.MathUtils.damp(this.adsAmount, aiming ? 1 : 0, 14, dt);
     this.player?.setAiming?.(this.adsAmount);
     this.updateModelSway(dt);
@@ -1103,24 +1152,31 @@ export class WeaponSystem {
       + slideScale * SLIDE_TILT_POSITION_Z
       + reloadArc * 0.06
       + equipAmount * 0.08;
+    const inspectProgress=1-this.inspectRemaining/Math.max(.001,this.inspectDuration);
+    const inspection=this.inspectRemaining>0&&!this.inspectReducedMotion
+      ? THREE.MathUtils.smoothstep(inspectProgress,0,.24)*(1-THREE.MathUtils.smoothstep(inspectProgress,.70,1)) : 0;
+    this.tempModelPosition.x-=inspection*.25;
+    this.tempModelPosition.y+=inspection*.15;
+    this.tempModelPosition.z-=inspection*.10;
     model.position.lerp(this.tempModelPosition, snap ? 1 : 1 - Math.exp(-dt * 15));
     model.rotation.x = this.modelSwayPitch
       + this.modelAirOffset * AIR_MOTION_PITCH_SCALE
       - this.modelKick * 0.055
       + reloadArc * 0.3
-      + equipAmount * 0.16;
+      + equipAmount * 0.16 - inspection*.14;
     model.rotation.y = THREE.MathUtils.lerp(model.userData.baseYaw, 0, poseAds)
       + this.modelSwayYaw
       + this.modelSideKick * 0.035
       - slideScale * SLIDE_TILT_YAW
       + reloadArc * 0.4
-      + equipAmount * 0.24;
+      + equipAmount * 0.24 + inspection*.92;
     model.rotation.z = -this.modelSwayYaw * SWAY_ROLL_SCALE
       - slideScale * SLIDE_TILT_ROLL
       + this.modelRollKick * 0.045
       + reloadArc * 0.3
-      + equipAmount * 0.2;
+      + equipAmount * 0.2 + inspection*.18;
     model.userData.animationTime += dt;
+    animateWeaponOrnaments(model,model.userData.animationTime,this.inspectReducedMotion);
     for (const part of model.userData.pulseParts ?? []) {
       const amount = 1 + Math.sin(model.userData.animationTime * part.speed + part.phase) * part.amplitude;
       part.mesh.scale.copy(part.baseScale).multiplyScalar(amount);
@@ -1145,6 +1201,7 @@ export class WeaponSystem {
   switchTo(index) {
     if (this.disposed) return false;
     if (index < 0 || index >= this.weaponOrder.length || index === this.index) return false;
+    this.cancelInspect();
     const previousModel = this.currentModel;
     this.restoreModelParts(previousModel);
     previousModel.position.copy(previousModel.userData.basePosition);
@@ -1173,6 +1230,7 @@ export class WeaponSystem {
 
   tryFire(aiming) {
     if (this.disposed) return false;
+    this.cancelInspect();
     const config = this.currentConfig;
     const ammo = this.currentAmmo;
     if (this.cooldown > 0 || this.reloadRemaining > 0) return false;
@@ -1506,6 +1564,7 @@ export class WeaponSystem {
     const config = this.currentConfig;
     const ammo = this.currentAmmo;
     if (this.reloadRemaining > 0 || ammo.magazine >= config.magazine || ammo.reserve <= 0) return false;
+    this.cancelInspect();
     this.reloadDuration = this.getReloadDuration(config);
     this.reloadRemaining = this.reloadDuration;
     this.audio?.playWeapon?.('reload', { duration: this.reloadRemaining, variant: config.id });
@@ -1575,6 +1634,7 @@ export class WeaponSystem {
     const geometries = new Set();
     const materials = new Set();
     for (const model of this.models.values()) {
+      disposeWeaponOrnaments(model);
       this.camera.remove(model);
       model.traverse((object) => {
         if (object.isMesh) geometries.add(object.geometry);

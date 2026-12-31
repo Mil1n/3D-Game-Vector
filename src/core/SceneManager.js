@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VIEWMODEL_LAYER } from '../visuals/modelArt.js';
 
 const RIFT_LIGHTING = Object.freeze({
+  'night-city': { sky:0xb6e5ec, ground:0x516071, key:0xffe6c6, fill:0x8acff4, cyan:0x5de9e1, magenta:0xf9a95e, fog:0x234656 },
   'night-district': { sky:0xb8c9ff, ground:0x394263, key:0xb9cfff, fill:0x68b4ff, cyan:0x44c6ff, magenta:0xb163ff, fog:0x172a49 },
   'iron-foundry': { sky:0xffe6ce, ground:0x6a4432, key:0xffdcad, fill:0xe98e4c, cyan:0x7ddef0, magenta:0xff6844, fog:0x573d35 },
   'frost-station': { sky:0xd9f4ff, ground:0x657f90, key:0xe9f9ff, fill:0x8db7e5, cyan:0x73eed9, magenta:0xb7b8ff, fog:0x466578 },
@@ -290,6 +291,7 @@ export class SceneManager {
 
   setMapPresentation(mapConfig) {
     this.mapPresentation=mapConfig??null;
+    this.cityScenery=mapConfig?.id==='night-city'?this.scene.getObjectByName('SCENERY_NIGHT_CITY'):null;
     const profile=RIFT_LIGHTING[mapConfig?.id]??CLASSIC_LIGHTING;
     this.lights.hemisphere.color.setHex(profile.sky);
     this.lights.hemisphere.groundColor.setHex(profile.ground);
@@ -337,6 +339,20 @@ export class SceneManager {
     const animateLights=!this.settings?.reducedMotion && this.settings?.quality!=='low';
     this.lights.cyan.intensity = 18 + (animateLights?Math.sin(this._elapsed * 1.7) * 2.5:0);
     this.lights.magenta.intensity = 14 + (animateLights?Math.sin(this._elapsed * 1.17 + 1.8) * 2:0);
+    if(this.mapPresentation?.id==='night-city'){
+      if(!this.cityScenery?.parent)this.cityScenery=this.scene.getObjectByName('SCENERY_NIGHT_CITY');
+      const phase=this.cityScenery?.userData.cityAtmosphere,day=phase?.daylight??0;
+      // Preserve silhouettes and readability indoors throughout a slow cycle.
+      this.lights.hemisphere.intensity=2.15+.65*day;
+      this.lights.key.intensity=2.42+.70*day;
+      this.lights.fill.intensity=1.46;
+      this.lights.cyan.intensity*=1-day*.34;
+      this.lights.magenta.intensity*=1-day*.40;
+      if(this.scene.fog){
+        this._cityFogDay??=new THREE.Color(0x7794ad);
+        this.scene.fog.color.setHex(RIFT_LIGHTING['night-city'].fog).lerp(this._cityFogDay,day*.72);
+      }
+    }
 
     const started = typeof performance !== 'undefined' ? performance.now() : 0;
     this.renderer.info.reset();

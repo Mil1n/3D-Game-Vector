@@ -1,7 +1,7 @@
 // EVOLUTION: local progression. Every increment comes from one previously
 // validated combat settlement. Daily stamps and career cosmetics are awarded
 // automatically; there is neither currency spending nor a claim endpoint.
-export const CONTRACT_MODES = Object.freeze(['run','survival','daily','story','boss-rush','endless','expedition']);
+export const CONTRACT_MODES = Object.freeze(['run','survival','daily','story','boss-rush','endless','expedition','raid']);
 const LIMIT = Number.MAX_SAFE_INTEGER;
 const count = n => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : 0;
 const add = (a,b) => Math.min(LIMIT,count(a)+count(b));

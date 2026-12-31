@@ -9,7 +9,7 @@ import {MAP_ORDER} from '../src/configs/mapConfigs.js';
 const walk={isDown:a=>a==='forward',wasPressed:()=>false,getAxis:(n,p)=>Number(p==='forward')-Number(n==='forward'),consumeLook:()=>({x:0,y:0})};
 const ramps=arena=>arena.staticBodies.filter(b=>b.userData.ramp||(b.userData.shiftKind==='bridge'&&b.position.y>0&&Math.abs(b.quaternion.x)+Math.abs(b.quaternion.z)>.05));
 
-test('all seven maps retain clear ramp travel volume in both shift phases',()=>{
+test('all eight maps retain clear ramp travel volume in both shift phases',()=>{
   let checked=0;
   for(const id of MAP_ORDER){
     const arena=new Arena({mapId:id,scenery:false}).build(new CANNON.World());

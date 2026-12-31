@@ -100,6 +100,11 @@ const validBindings = (source) => {
       result[action] = inputs.length > 0 ? inputs : fallback[0];
     } else result[action] = fallback[0];
   }
+  for(const [action,candidates] of [['cityInteract',['KeyG','KeyH','KeyJ','KeyB']],['inspect',['KeyX','KeyZ','KeyN','KeyM']]]) {
+    if(source?.[action]!=null)continue;
+    const occupied=new Set(Object.entries(result).filter(([id])=>id!==action).flatMap(([,v])=>Array.isArray(v)?v:[v]));
+    result[action]=candidates.find(code=>!occupied.has(code))??result[action];
+  }
   return result;
 };
 

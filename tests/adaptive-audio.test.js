@@ -15,8 +15,8 @@ function context() {
   };
 }
 
-test('seven original map scores vary and add bounded musical layers at high intensity', () => {
-  assert.equal(Object.keys(SCORE_PROFILES).length,7);
+test('eight original map scores vary and add bounded musical layers at high intensity', () => {
+  assert.equal(Object.keys(SCORE_PROFILES).length,8);
   const signatures = new Set();
   for(const id of Object.keys(SCORE_PROFILES)) {
     const make = energy => Array.from({length:32},(_,i)=>scoreStep(id,i,energy,energy===1));
@@ -27,7 +27,7 @@ test('seven original map scores vary and add bounded musical layers at high inte
     assert.ok(peak.every(s=>s.notes.length<=8 && s.seconds>0 && s.notes.every(n=>n.duration>0 && n.level<=.12)));
     assert.ok(peak.some(s=>s.notes.some(n=>n.voice==='lead')));
   }
-  assert.equal(signatures.size,7);
+  assert.equal(signatures.size,8);
 });
 
 test('score respects state, map, visibility, unlock, pause, independent channel volume and disposal',async()=>{

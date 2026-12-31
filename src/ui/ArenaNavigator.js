@@ -43,7 +43,7 @@ export class ArenaNavigator {
     root.append(node);
   }
 
-  update({ mapId, position, yaw = 0, target = null, alternatives = [] } = {}) {
+  update({ mapId, position, yaw = 0, target = null, alternatives = [], raidMarkers=[] } = {}) {
     if (!this.ctx || !valid(coords(position))) return;
     const map = resolveMapConfig(mapId);
     const ctx = this.ctx, size = this.canvas.width, center = size / 2;
@@ -97,7 +97,13 @@ export class ArenaNavigator {
       ctx.beginPath();ctx.rect(p.x-5,p.y-5,10,10);ctx.fill();ctx.stroke();
       ctx.font='bold 8px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#08131b';ctx.fillText(branch.id==='archive'?'A':'R',p.x,p.y+.5);
     }
-    if (mark && !branches.length) {
+    const markers=(Array.isArray(raidMarkers)?raidMarkers:[]).filter(m=>m.visible&&m.active&&['cache','artifact','exit'].includes(m.type)&&valid(coords(m.position))).slice(0,20);
+    for(const entry of markers){
+      const p=projectArenaPoint(map,entry.position,size);if(!p)continue;
+      ctx.fillStyle=entry.type==='cache'?'#61ffc5':entry.type==='artifact'?'#c0adff':'#ff963f';ctx.strokeStyle='#07131b';ctx.lineWidth=1.5;
+      ctx.beginPath();if(entry.type==='exit')ctx.rect(p.x-4,p.y-4,8,8);else ctx.arc(p.x,p.y,entry.type==='artifact'?4:3.5,0,Math.PI*2);ctx.fill();ctx.stroke();
+    }
+    if (mark && !branches.length&&!markers.length) {
       ctx.strokeStyle = '#ffcb77'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(mark.x, mark.y, 6, 0, 2*Math.PI); ctx.stroke();
       ctx.fillStyle = '#ffcb77'; ctx.beginPath(); ctx.arc(mark.x, mark.y, 2, 0, 2*Math.PI); ctx.fill();
@@ -107,8 +113,8 @@ export class ArenaNavigator {
     ctx.fillStyle = '#a4f5ea'; ctx.strokeStyle = '#10242d'; ctx.fill(); ctx.stroke(); ctx.restore();
     ctx.restore();
     const readout = objectiveReadout(position, target, yaw);
-    this.label.textContent = branches.length ? 'Выбор маршрута · A / R' : readout ? `Цель · ${readout.distance} м` : 'Нет активной точки';
-    this.detail.textContent = branches.length ? branches.map(b=>`${b.id==='archive'?'Архив':'Резонанс'}: ${objectiveReadout(position,b.position,yaw)?.distance??0} м`).join(' · ') : readout ? `По прямой · ${readout.elevation}` : 'Положение игрока · схематично';
+    this.label.textContent = markers.length ? 'Рейд · активные точки' : branches.length ? 'Выбор маршрута · A / R' : readout ? `Цель · ${readout.distance} м` : 'Нет активной точки';
+    this.detail.textContent = markers.length ? 'Зелёный: тайник · фиолетовый: запись · янтарный: выход' : branches.length ? branches.map(b=>`${b.id==='archive'?'Архив':'Резонанс'}: ${objectiveReadout(position,b.position,yaw)?.distance??0} м`).join(' · ') : readout ? `По прямой · ${readout.elevation}` : 'Положение игрока · схематично';
   }
 
   dispose() {

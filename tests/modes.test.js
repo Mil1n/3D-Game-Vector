@@ -29,8 +29,8 @@ function directorHarness(info, random = () => 0.9) {
   return { director, player, events, spawns, shifts };
 }
 
-test('all ten modes and scenario fallback preserve the original default/tutorial', () => {
-  assert.deepEqual(MODE_ORDER, ['run', 'tutorial', 'practice', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition']);
+test('all eleven modes and scenario fallback preserve the original default/tutorial', () => {
+  assert.deepEqual(MODE_ORDER, ['run', 'tutorial', 'practice', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition', 'raid']);
   assert.equal(createModeInfo().mode, 'run');
   assert.equal(createModeInfo().scenarioId, 'classic');
   assert.equal(createModeInfo({ mode: '__proto__', scenarioId: '__proto__' }).scenarioId, 'classic');
@@ -211,5 +211,14 @@ test('expedition retry retains exact user seed, map, difficulty and deterministi
   const game={matchModeInfo:info,matchDifficulty:info.difficulty,matchMapId:info.mapId,startMatch:async options=>{received=options;}};
   await Game.prototype.restartMatch.call(game);
   assert.equal(received.mode,'expedition');assert.equal(received.expeditionSeed,123456789);
+  assert.deepEqual(createModeInfo(received),info);
+});
+
+test('raid retry preserves seed, pinned Night City map and difficulty',async()=>{
+  const info=createModeInfo({mode:'raid',raidSeed:'4294967295',difficulty:'hard',mapId:'null-grid'});
+  let received;
+  const game={matchModeInfo:info,matchDifficulty:info.difficulty,matchMapId:info.mapId,startMatch:async options=>{received=options;}};
+  await Game.prototype.restartMatch.call(game);
+  assert.equal(received.mode,'raid');assert.equal(received.raidSeed,4294967295);
   assert.deepEqual(createModeInfo(received),info);
 });

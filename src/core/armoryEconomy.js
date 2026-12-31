@@ -1,3 +1,4 @@
+import { normalizeRaidInventory, settleRaidInventory } from './raidInventory.js';
 import { SKIN_CATALOG, ALL_SKIN_CATALOG } from '../configs/skinConfigs.js';
 import { MAP_ORDER } from '../configs/mapConfigs.js';
 import { getCampaignChapter } from '../configs/campaignConfigs.js';
@@ -7,7 +8,7 @@ import { normalizeContracts, settleContracts, contractUnlockedSkinIds, getContra
 
 export const CASE_PRICE = 50;
 export const DEFAULT_SKIN = 'default';
-const VALID_MODES = new Set(['run', 'normal', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition']);
+const VALID_MODES = new Set(['run', 'normal', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition', 'raid']);
 const DIFFICULTIES = new Set(['easy', 'normal', 'hard']);
 const VALID_SKINS = new Map(ALL_SKIN_CATALOG.map(skin => [skin.id, skin]));
 const count = v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0;
@@ -37,10 +38,12 @@ function runIdentity(info = {}) {
     const chapter=getCampaignChapter(chapterId);
     if(!chapter||chapter.mapId!==mapId||chapter.scenarioId!==scenarioId)return null;
   }
-  if (mode === 'expedition') {
-    const seed=info.expeditionSeed??info.seed;
+  if (mode === 'expedition'||mode==='raid') {
+    const expected=mode==='raid'?info.raidSeed:info.expeditionSeed;
+    if(mode==='raid'&&mapId!=='night-city')return null;
+    const seed=expected??info.seed;
     if(!Number.isInteger(seed)||seed<0||seed>0xffffffff)return null;
-    if(info.expeditionSeed!=null&&info.seed!=null&&info.expeditionSeed!==info.seed)return null;
+    if(expected!=null&&info.seed!=null&&expected!==info.seed)return null;
     return { mode, mapId, difficulty, scenarioId, dailyDate, chapterId, seed };
   }
   return { mode, mapId, difficulty, scenarioId, dailyDate, chapterId };
@@ -61,7 +64,7 @@ export function normalizeArmory(value = {}) {
     const id = input.equipped?.[scope];
     return [scope, owned.includes(id) ? id : DEFAULT_SKIN];
   }));
-  return { version:1, coins:earned-spent, earned, spent, owned, equipped, contracts, activeRun:activeRun(input.activeRun) };
+  return { version:1, coins:earned-spent, earned, spent, owned, equipped, contracts, raidInventory:normalizeRaidInventory(input.raidInventory), activeRun:activeRun(input.activeRun) };
 }
 
 export function getArmoryState(profile = {}) {
@@ -130,7 +133,9 @@ export function settleArmoryRun(profile,result,modeInfo={}, {accepted=true,now=n
   const settled=settleContracts(state.contracts,{mode:ticket.mode,kills:verified,victory:result.victory,now});
   state.contracts=settled.state;
   state.owned=[...new Set([...state.owned,...contractUnlockedSkinIds(state.contracts)])];
-  return {profile:withArmory(profile,state),coinsAwarded,contractsAwarded:settled.awards};
+  const raid=eligible&&ticket.mode==='raid'?settleRaidInventory(state.raidInventory,result,ticket,{now}):{state:state.raidInventory,bankedAwarded:0,artifactsAwarded:[]};
+  state.raidInventory=raid.state;
+  return {profile:withArmory(profile,state),coinsAwarded,contractsAwarded:settled.awards,raidBankedAwarded:raid.bankedAwarded,raidArtifactsAwarded:raid.artifactsAwarded,raidAccepted:raid.accepted===true};
 }
 
 // Rejection sampling produces an exact uniform integer, including catalog

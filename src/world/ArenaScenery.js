@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OBB } from 'three/addons/math/OBB.js';
 import { makeEnvironmentProbe, makeSurfaceDetail } from '../visuals/environmentArt.js';
 import { buildEvolutionLandmarks, createEvolutionTransport, evolutionFacadeFinish } from '../visuals/evolutionScenery.js';
+import { createCityArt, buildCitySkyline } from '../visuals/cityArt.js';
 
 // The scenery layer is deliberately cosmetic: no physics objects, no nav data,
 // no gameplay markers. Near-surface details sit a few millimetres above the
@@ -18,6 +19,7 @@ const THEMES = {
   'night-district': { trim: 0xe180fb, stripe: 0x435f83, dark: 0x151d35, light: 0x627dba, skyline: 0x24243e, distantGlow: 0x9b57d7, print: 0xf3b5ff, zenith: 0x100b27, haze: 0x512855, horizon: 0x342454, variant: 3 },
   'iron-foundry': { trim: 0xff9f58, stripe: 0x786052, dark: 0x382921, light: 0xaea39a, skyline: 0x453123, distantGlow: 0xdc6224, print: 0xffd5aa, zenith: 0x30202a, haze: 0x9f4d36, horizon: 0x6a392a, variant: 4 },
   'frost-station': { trim: 0xb9f9ff, stripe: 0x7896b3, dark: 0x314962, light: 0xc3e0ee, skyline: 0x596f8c, distantGlow: 0x7ae1db, print: 0xd3fcff, zenith: 0x0d253f, haze: 0x476a88, horizon: 0x8097b5, variant: 5 },
+  'night-city': { trim: 0x79f5dd, stripe: 0x66879b, dark: 0x263345, light: 0xa2bdc7, skyline: 0x263448, distantGlow: 0x50c9e5, print: 0xffdb9b, zenith: 0x081521, haze: 0x28505e, horizon: 0x143948, variant: 7 },
   'orbital-rift': { trim: 0xe5bcff, stripe: 0x5c6e96, dark: 0x252f47, light: 0x8e9dc0, skyline: 0x1e2943, distantGlow: 0x9c6bfd, print: 0xf4deff, zenith: 0x080a21, haze: 0x2d1f58, horizon: 0x151d3d, variant: 6 },
 
 };
@@ -325,10 +327,14 @@ export class ArenaScenery {
       Object.assign(this.reactorMaterial,this.reactorMaps);
       this.reactorMaterial.needsUpdate=true;
     }
-    this._routes();
+    if(theme.variant!==7)this._routes();
     this._walls();
-    this._architecture(rampDecorationClearance(root,config));
-    if(theme.variant>=3) {
+    if(theme.variant!==7)this._architecture(rampDecorationClearance(root,config));
+    if(theme.variant===7){
+      this._riftDeckMarks();this._interiorDetails();
+      this.cityArt=createCityArt(this,atlasSigns);
+      this.landmarkProfile=buildCitySkyline(this);
+    }else if(theme.variant>=3) {
       this._riftDeckMarks(); this._riftSkyline(); this._interiorDetails();
       this.landmarkProfile=buildEvolutionLandmarks(this);
     } else this._skyline();
@@ -880,6 +886,8 @@ export class ArenaScenery {
         atmosphereVariant: { value: this.theme.variant },
         atmosphereDetail: { value: 1 },
         atmosphereTime: {value:0},
+        cityDaylight:{value:0},
+        cityWeather:{value:.71},
         zenith: { value: new THREE.Color(this.theme.zenith) },
         haze: { value: new THREE.Color(this.theme.haze) },
       },
@@ -891,7 +899,7 @@ export class ArenaScenery {
         }`,
       fragmentShader: `varying vec3 vDirection;
         uniform vec3 horizon; uniform vec3 zenith; uniform vec3 haze;
-        uniform float atmosphereVariant; uniform float atmosphereDetail; uniform float atmosphereTime;
+        uniform float atmosphereVariant; uniform float atmosphereDetail; uniform float atmosphereTime; uniform float cityDaylight; uniform float cityWeather;
         float hash21(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         float noise2(vec2 p) {
           vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
@@ -934,6 +942,24 @@ export class ArenaScenery {
                 vec2 flake=vec2(azimuth*534.0,height*45.0)+vec2(t*.06,t*.13);vec2 cell=floor(flake);cell.x=mod(cell.x,534.0);
                 float fleck=step(.985,hash21(cell))*(1.0-smoothstep(.06,.22,length(fract(flake)-.5)));
                 color+=vec3(.52,.67,.78)*fleck*.55;
+              }
+            } else if(atmosphereVariant>6.5){
+              // Night City changes gradually over active game time: blue-hour
+              // haze, warm dawn horizon, and sparse rain in the high sky.
+              vec3 dusk=mix(vec3(.26,.12,.065),vec3(.11,.24,.39),smoothstep(.0,.72,height));
+              color=mix(color,dusk,cityDaylight*.84);
+              float cityGlow=exp(-pow((height-.085)*5.0,2.0));
+              color+=mix(vec3(.025,.16,.17),vec3(.20,.10,.045),cityDaylight)*cityGlow;
+              vec3 sunDirection=normalize(vec3(.72,.19,-.66));
+              float sunDot=max(0.0,dot(ray,sunDirection));
+              color+=vec3(.48,.25,.10)*pow(sunDot,18.0)*cityDaylight;
+              if(atmosphereDetail>.5){
+                float weather=mistBands(directionUV*vec2(12.,18.)+vec2(t*.012,0.0));
+                color=mix(color,vec3(.12,.25,.33),clamp((weather-.32)*cityWeather*hazeBand*.9,0.0,.38));
+                vec2 rain=vec2(azimuth*1120.0+height*48.0,height*14.0+t*.27);
+                vec2 f=fract(rain),cell=floor(rain);cell.x=mod(cell.x,1120.0);
+                float streak=step(.987,hash21(cell))*(1.0-smoothstep(.02,.07,abs(f.x-.5)))*smoothstep(.12,.58,f.y);
+                color+=vec3(.24,.43,.49)*streak*cityWeather*.25;
               }
             } else {
               vec3 direction=normalize(vec3(-.6,.32,-.7));
@@ -1000,9 +1026,19 @@ export class ArenaScenery {
       m.emissiveIntensity=on ? .65 : 0;
     }
     if(this.reducedMotion||this.quality!=='high')this.ambientTransit?.update(0);
+    if(this.cityArt)this._updateCityAtmosphere(this.cityArt.atmosphere.time);
+  }
+
+  _updateCityAtmosphere(elapsed){
+    this.cityArt.update(elapsed,this.reducedMotion,this.quality);
+    if(this.sky){
+      this.sky.material.uniforms.cityDaylight.value=this.cityArt.atmosphere.daylight;
+      this.sky.material.uniforms.cityWeather.value=this.cityArt.atmosphere.weather;
+    }
   }
 
   update(elapsed) {
+    if(this.cityArt)this._updateCityAtmosphere(elapsed);
     // A very slow ambient modulation, never a strobe or a gameplay cue.
     if(this.reducedMotion || this.quality==='low') return;
     if(this.sky)this.sky.material.uniforms.atmosphereTime.value=elapsed;
@@ -1027,6 +1063,7 @@ export class ArenaScenery {
       const {normalScale,...props}=b;Object.assign(m,props);m.normalScale.copy(normalScale);m.needsUpdate=true;
     }
     this.ambientTransit?.dispose();
+    this.cityArt?.dispose();
     for(const texture of Object.values(this.facadeFinish??{}))texture.dispose();
     this.overdriveProbe?.dispose();
     for(const texture of Object.values(this.overdriveFinish??{}))texture.dispose();

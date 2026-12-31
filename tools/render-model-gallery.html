@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { createWeaponModel } from '../src/combat/WeaponSystem.js';
 import { applyWeaponSkin } from '../src/visuals/weaponSkins.js';
+import { applyWeaponOrnaments, disposeWeaponOrnaments, restoreOrnamentAccent } from '../src/visuals/weaponOrnaments.js';
 import { makeEnemyVisual, disposeEnemyVisual } from '../src/combat/enemyVisuals.js';
 import { WEAPON_CONFIGS } from '../src/configs/weaponConfigs.js';
 import { ENEMY_CONFIGS } from '../src/configs/enemyConfigs.js';
@@ -21,11 +22,12 @@ floor.material.transparent=true;floor.material.opacity=.62;
 const pedestal=new THREE.Mesh(new THREE.CylinderGeometry(1,1,0.12,12),new THREE.MeshStandardMaterial({color:0x14283a,roughness:.62,metalness:.34}));scene.add(pedestal);
 const rimBase=new THREE.Mesh(new THREE.TorusGeometry(.96,.012,5,48),new THREE.MeshBasicMaterial({color:0x5395ae}));rimBase.rotation.x=Math.PI/2;scene.add(rimBase);
 let previous;
-window.renderArt=(kind,id,skinId)=>{
+window.renderArt=(kind,id,skinId,ornaments)=>{
  if(previous){scene.remove(previous.root);previous.dispose();}
  const enemy=kind==='enemy';
  const root=enemy?makeEnemyVisual(id,ENEMY_CONFIGS[id]).root:createWeaponModel(WEAPON_CONFIGS[id]);
  if(!enemy&&skinId&&!applyWeaponSkin(root,skinId))throw new Error(`Unknown skin ${skinId}`);
+ if(!enemy&&ornaments&&!applyWeaponOrnaments(root,ornaments))throw new Error('Invalid decoration');
  root.position.set(0,0,0);root.rotation.set(0,0,0);root.scale.setScalar(1);
  root.traverse(o=>{o.layers.set(0);if(o.isMesh){o.material.depthTest=true;o.material.depthWrite=o.material.transparent?false:true;}if(o.userData.armSide)o.visible=false;});
  if(enemy){root.userData.visualParts.shield&&(root.userData.visualParts.shield.visible=false);}
@@ -44,11 +46,18 @@ window.renderArt=(kind,id,skinId)=>{
  pedestal.scale.set(enemy?size.x*.62:dist*.47,1,enemy?size.x*.62:dist*.47);
  rimBase.scale.setScalar(enemy?size.x*.62:dist*.47);
  renderer.render(scene,cam);
- previous={root,dispose:()=>{if(enemy)disposeEnemyVisual(root);else{const geo=new Set();root.traverse(o=>{if(o.geometry)geo.add(o.geometry)});geo.forEach(g=>g.dispose());root.userData.materials.forEach(m=>m.dispose());}}};
+ previous={root,dispose:()=>{if(enemy)disposeEnemyVisual(root);else{disposeWeaponOrnaments(root);const geo=new Set();root.traverse(o=>{if(o.geometry)geo.add(o.geometry)});geo.forEach(g=>g.dispose());root.userData.materials.forEach(m=>m.dispose());}}};
  return renderer.domElement.toDataURL('image/webp',.91);
 };
 window.repaintArt=(skinId)=>{
- if(!previous||!applyWeaponSkin(previous.root,skinId))throw new Error('No matching model/skin');
+ if(!previous)throw new Error('No matching model/skin');
+ restoreOrnamentAccent(previous.root);
+ if(!applyWeaponSkin(previous.root,skinId))throw new Error('No matching model/skin');
+ if(previous.root.userData.ornaments)applyWeaponOrnaments(previous.root,previous.root.userData.ornaments);
  renderer.render(scene,cam);return renderer.domElement.toDataURL('image/png');
+};
+window.redecorateArt=(value)=>{
+ if(!previous||!applyWeaponOrnaments(previous.root,value))throw new Error('No matching model');
+ previous.root.traverse(o=>o.layers.set(0));renderer.render(scene,cam);return renderer.domElement.toDataURL('image/png');
 };
 </script>

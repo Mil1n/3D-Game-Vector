@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RAID_TIME_LIMIT } from '../configs/raidConfig.js';
 import { getCampaignChapter } from '../configs/campaignConfigs.js';
 import { ENEMY_CONFIGS } from '../configs/enemyConfigs.js';
 import { GAME_CONFIG } from '../configs/gameConfig.js';
@@ -181,6 +182,7 @@ export class RunDirector {
     this.objectiveVisual = makeObjectiveVisual();
     this.scene.add(this.objectiveVisual);
     this.expeditionChoiceVisual=null;
+    this.raidMarkers=[];
     this.fragments = Array.from({ length: 3 }, () => {
       const fragment = makeFragmentVisual();
       fragment.visible = false;
@@ -227,6 +229,19 @@ export class RunDirector {
     this.expeditionGuardianDefeated=false;
     if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;
     if(this.expeditionPlan)this.maxDurationSeconds=720;
+    this.clearRaidMarkers();
+    this.raidPlan=this.modeInfo.raidPlan??null;
+    this.raidStage=this.raidPlan?'search':null;
+    this.raidCarried=0;
+    this.raidBanked=0;
+    this.raidCacheIds=[];
+    this.raidArtifactIds=[];
+    this.raidTransmissions=[];
+    this.raidExitId=null;
+    this.raidExtracted=false;
+    this.raidDebrief='';
+    this.raidInteraction=null;
+    if(this.raidPlan)this.maxDurationSeconds=RAID_TIME_LIMIT;
     this.chapter = getCampaignChapter(this.modeInfo.chapterId);
     this.storyPlayed = new Set();
     this.storyTransmission = null;
@@ -276,6 +291,11 @@ export class RunDirector {
     this.phase = PHASES.RECON;
     this.phaseTime = 0;
     this.matchTime = 0;
+    if(this.raidPlan){
+      this.startRaid();
+      this.pushHUD(true);
+      return;
+    }
     if(this.expeditionPlan){
       this.startExpedition();
       this.pushHUD(true);
@@ -324,6 +344,7 @@ export class RunDirector {
     this.matchTime += dt;
     this.phaseTime += dt;
     this.riftEvents.update(dt);
+    if(this.raidPlan){this.updateRaid(dt,input);return;}
     if(this.expeditionPlan){this.updateExpedition(dt,input);return;}
     if (!this.modeInfo.combat) {
       if (this.modeInfo.mode === 'trial' || this.customCourse) this.updateTrialCheckpoint();
@@ -656,14 +677,189 @@ export class RunDirector {
     this.refreshModeHUD(dt);
   }
 
+  clearRaidMarkers(){
+    for(const marker of this.raidMarkers??[]){
+      this.scene.remove(marker.visual);
+      marker.visual.traverse(object=>{object.geometry?.dispose?.();object.material?.dispose?.();});
+    }
+    this.raidMarkers=[];
+  }
+
+  getRaidState(){
+    if(!this.raidPlan)return null;
+    return {
+      seed:this.raidPlan.seed,stage:this.raidStage,carried:this.raidCarried,banked:this.raidBanked,
+      required:this.raidPlan.required,requiredCaches:this.raidPlan.requiredCaches,
+      cachesCollected:this.raidCacheIds.length,cachesTotal:this.raidPlan.caches.length,
+      cacheIds:[...this.raidCacheIds],artifactIds:[...this.raidArtifactIds],transmissions:this.raidTransmissions.map(item=>({...item})),
+      exitsOpen:this.raidCanExtract(),extracted:this.raidExtracted,exitId:this.raidExitId,
+      detail:this.objective?.detail??'',debrief:this.raidDebrief,
+    };
+  }
+
+  raidCanExtract(){
+    return Boolean(this.raidPlan&&this.raidCarried>=this.raidPlan.required&&this.raidCacheIds.length>=this.raidPlan.requiredCaches);
+  }
+
+  startRaid(){
+    this.phase=PHASES.RECON;this.raidStage='search';
+    const types=[['cache',this.raidPlan.caches,0x61ffc5],['artifact',this.raidPlan.artifacts,0xc0adff],['exit',this.raidPlan.exits,0xff963f]];
+    for(const [type,points,color] of types){
+      for(const point of points){
+        const position=new THREE.Vector3(...point.position);
+        const visual=makeObjectiveVisual();
+        // Small localized caches, taller extraction beacons are visually distinct.
+        const scale=type==='cache'?.60:type==='artifact'?.45:1.04;
+        visual.scale.set(scale,type==='exit'?1.25:scale,scale);
+        this.setExpeditionMarker(visual,position,color);
+        const active=type==='cache';
+        visual.visible=active;
+        this.scene.add(visual);
+        this.raidMarkers.push({...point,type,position,visual,active,visible:active,discovered:active,collected:false});
+      }
+    }
+    this.enemySystem.spawn(this.raidPlan.roster[0]);
+    this.enemySystem.spawn(this.raidPlan.roster[1]);
+    this.objective={type:'raid',title:'ВЫЛАЗКА // НАЙТИ ТАЙНИКИ',detail:'Ресурсы 0/'+this.raidPlan.required+' • тайники 0/'+this.raidPlan.requiredCaches,progress:0,radius:3,position:this.player.position.clone()};
+    this.raidAnnounce('ВЫЛАЗКА // #'+this.raidPlan.seed,'Зелёные тайники, фиолетовые записи вблизи, янтарные выходы после загрузки. Удерживайте E.');
+  }
+
+  raidAnnounce(title,detail){
+    this.eventBus?.emit?.('director:announcement',{title,detail,duration:4.2});
+    this.eventBus?.emit?.('director:raid',this.getRaidState());
+    this.pushHUD(true);
+  }
+
+  raidReachable(marker,maxDistance){
+    const player=this.player.position;
+    if(this.horizontalDistance(player,marker.position)>maxDistance||Math.abs(player.y-marker.position.y)>2.7)return false;
+    const target=marker.position.clone();target.y+=.8;
+    return this.arena?.hasLineOfSight?.(player,target)??true;
+  }
+
+  updateRaidMarkers(dt){
+    const exits=this.raidCanExtract();
+    let firstReveal=null;
+    for(const marker of this.raidMarkers){
+      if(marker.type==='artifact'&&!marker.discovered&&!marker.collected&&this.raidReachable(marker,14)){
+        marker.discovered=true;firstReveal??=marker;
+      }
+      marker.active=!marker.collected&&(marker.type==='cache'||marker.type==='artifact'&&marker.discovered||marker.type==='exit'&&exits);
+      marker.visible=marker.active;
+      marker.visual.visible=marker.visible;
+      if(marker.visible){
+        const art=marker.visual.userData;
+        art.ring.rotation.z+=dt*.32;art.core.rotation.y+=dt*.9;
+      }
+    }
+    if(firstReveal)this.raidAnnounce('СИГНАТУРА АРХИВА','Поблизости: '+firstReveal.name);
+  }
+
+  refreshRaidObjective(){
+    const open=this.raidCanExtract();
+    const counts='Ресурсы '+this.raidCarried+'/'+this.raidPlan.required+' • тайники '+this.raidCacheIds.length+'/'+this.raidPlan.requiredCaches;
+    this.objective.title=open?'ВЫЛАЗКА // ВЫХОДЫ ОТКРЫТЫ':'ВЫЛАЗКА // НАЙТИ ТАЙНИКИ';
+    this.objective.detail=counts+(open?' • можно эвакуироваться или искать дальше':' • держитесь у зелёного маркера и E');
+    this.objective.progress=Math.min(1,this.raidCarried/this.raidPlan.required,this.raidCacheIds.length/this.raidPlan.requiredCaches);
+    const nearest=this.raidMarkers.filter(marker=>marker.active&&(marker.type==='cache'||marker.type==='exit')).sort((a,b)=>this.player.position.distanceToSquared(a.position)-this.player.position.distanceToSquared(b.position))[0];
+    if(nearest)this.objective.position.copy(nearest.position);
+  }
+
+  collectRaidMarker(marker){
+    if(marker.collected||!marker.active)return;
+    const previouslyOpen=this.raidCanExtract();
+    marker.collected=true;marker.active=false;marker.visible=false;marker.visual.visible=false;
+    if(marker.type==='cache'){
+      this.raidCarried+=marker.value;
+      this.raidCacheIds.push(marker.id);
+      this.stats.score+=marker.value*100;
+      this.stats.objectives+=1;
+      this.player.heal?.(7);this.weaponSystem.addAmmo?.(12);
+      this.effects.spawnShiftPulse(marker.position,3.8);
+      this.audio?.playUI?.('pickup');
+      this.raidAnnounce('ТАЙНИК // '+marker.name,'+'+marker.value+' ресурса • переносится до эвакуации');
+      if(!previouslyOpen&&this.raidCanExtract()){
+        this.raidStage='exits-open';this.phase=PHASES.FINAL;
+        this.updateRaidMarkers(0);
+        this.raidAnnounce('ЭВАКУАЦИЯ ДОСТУПНА','Оба выхода открыты. Выйдите сейчас или исследуйте остальные районы.');
+      }
+    }else if(marker.type==='artifact'){
+      this.raidArtifactIds.push(marker.id);
+      const transmission={id:marker.id,name:marker.name,...marker.transmission};
+      this.raidTransmissions.push(transmission);
+      this.stats.score+=220;
+      this.stats.objectives+=1;
+      this.storyTransmission={...marker.transmission,chapterId:null,phase:'raid'};
+      this.eventBus?.emit?.('director:story',this.storyTransmission);
+      this.raidAnnounce(marker.name+' // '+marker.transmission.speaker,marker.transmission.text);
+    }
+    this.refreshRaidObjective();
+  }
+
+  extractRaid(marker){
+    if(!marker.active||marker.type!=='exit'||!this.raidCanExtract())return;
+    this.raidExtracted=true;this.raidBanked=this.raidCarried;this.raidExitId=marker.id;this.raidStage='complete';
+    this.raidDebrief=this.raidCacheIds.length===this.raidPlan.caches.length
+      ? 'Весь ресурсный маршрут закрыт. Городские тайники освобождены, груз доставлен.'
+      : this.raidArtifactIds.length>0
+        ? 'Груз и записи доставлены. Архив восстановит ещё одну часть истории города.'
+        : 'Груз доставлен. Чистая эвакуация; оставшиеся тайники можно исследовать в новой вылазке.';
+    this.stats.score+=this.raidBanked*150;this.stats.objectives+=1;
+    this.objective.detail=this.raidDebrief;
+    this.raidAnnounce('ГРУЗ ДОСТАВЛЕН',this.raidDebrief);
+    this.end(true);
+  }
+
+  updateRaid(dt,input){
+    if((this.player.health??1)<=0){this.end(false,this.player.lastDamageCause??'Груз потерян');return;}
+    if(this.matchTime>=this.maxDurationSeconds){this.matchTime=this.maxDurationSeconds;this.end(false,'Окно вылазки закрыто');return;}
+    this.comboTimer-=dt;
+    if(this.comboTimer<=0&&this.combo>1)this.combo=1;
+    this.updateRaidMarkers(dt);
+    this.refreshRaidObjective();
+    const candidate=this.raidMarkers.filter(marker=>marker.active&&this.raidReachable(marker,marker.type==='exit'?3.5:2.7))
+      .sort((a,b)=>this.player.position.distanceToSquared(a.position)-this.player.position.distanceToSquared(b.position))[0];
+    const held=candidate&&input.isDown?.('interact');
+    if(!held){
+      this.raidInteraction=null;
+      this.raidStage=this.raidCanExtract()?'exits-open':'search';
+      this.eventBus?.emit?.('director:interact',candidate?{text:'E // '+candidate.name,active:false,progress:0}:null);
+    }else{
+      const duration=candidate.type==='exit'?(this.difficulty==='hard'?5:this.difficulty==='easy'?3:4):1.15;
+      if(this.raidInteraction?.id!==candidate.id)this.raidInteraction={id:candidate.id,progress:0};
+      this.raidInteraction.progress=Math.min(1,this.raidInteraction.progress+dt/duration);
+      if(candidate.type==='exit')this.raidStage='extracting';
+      this.eventBus?.emit?.('director:interact',{text:(candidate.type==='exit'?'ЭВАКУАЦИЯ // ':'ИЗВЛЕЧЕНИЕ // ')+candidate.name,active:true,progress:this.raidInteraction.progress});
+      if(this.raidInteraction.progress>=1){
+        this.raidInteraction=null;
+        if(candidate.type==='exit'){this.extractRaid(candidate);return;}
+        this.collectRaidMarker(candidate);
+      }
+    }
+    if(!this.running)return;
+    // Pressure gradually increases with the carried cache count, but never
+    // creates an unbounded wave or forces a particular extraction route.
+    const cap=Math.min(8,3+this.raidCacheIds.length);
+    this.spawnTimer-=dt;
+    if(this.spawnTimer<=0&&(this.enemySystem.activeCount??0)<cap){
+      const roster=this.raidPlan.roster;
+      const type=roster[Math.floor(this.random()*roster.length)];
+      this.enemySystem.spawn(type);
+      this.spawnTimer=Math.max(2.4,6.1-this.raidCacheIds.length*.35-this.raidPlan.pressure*.25)+this.random()*.8;
+    }
+    this.refreshModeHUD(dt);
+  }
+
   getModeMetadata() {
     return {...modeMetadata(this.modeInfo, {
       checkpointsCompleted: this.checkpointsCompleted, wave: this.wave, roundsCompleted: this.roundsCompleted, recordEligible: this.recordEligible,
-    }),...(this.expeditionPlan?{expedition:this.getExpeditionState(),expeditionBranch:this.expeditionBranch?.id??null,expeditionCompleted:this.expeditionCompleted}:{} )};
+    }),...(this.expeditionPlan?{expedition:this.getExpeditionState(),expeditionBranch:this.expeditionBranch?.id??null,expeditionCompleted:this.expeditionCompleted}:{} ),
+    ...(this.raidPlan?{raid:this.getRaidState(),raidCarried:this.raidCarried,raidBanked:this.raidBanked,raidCacheIds:[...this.raidCacheIds],raidArtifactIds:[...this.raidArtifactIds],raidExtracted:this.raidExtracted,raidExitId:this.raidExitId,raidCachesCollected:this.raidCacheIds.length,raidRequired:this.raidPlan.required,raidRequiredCaches:this.raidPlan.requiredCaches}:{} )};
   }
 
   getPhaseLabel() {
     if (this.phase === PHASES.COMPLETE) return PHASE_LABELS[this.phase];
+    if(this.raidPlan)return this.objective?.title??this.modeInfo.title;
     if(this.expeditionPlan)return this.objective?.title??this.modeInfo.title;
     if (challengeModes.has(this.modeInfo.mode)) return this.objective?.title ?? this.modeInfo.title;
     if (this.modeInfo.mode === 'survival') return `ВОЛНА ${this.wave} // ВЫЖИВАНИЕ`;
@@ -1002,7 +1198,7 @@ export class RunDirector {
 
   suspendRiftEvents(){this.riftEvents?.suspend();}
   resumeRiftEvents(){this.riftEvents?.resume();}
-  stopRiftEvents(){this.riftEvents?.stop();if(this.riftProfile)this.setAnomaly(null);if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;}
+  stopRiftEvents(){this.riftEvents?.stop();if(this.riftProfile)this.setAnomaly(null);if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;for(const marker of this.raidMarkers){marker.visible=false;marker.visual.visible=false;}}
 
   requestUpgrade(title, after = null) {
     if (this.pendingUpgrade) return;
@@ -1144,7 +1340,7 @@ export class RunDirector {
   }
 
   getShiftCountdown() {
-    if (!this.modeInfo.combat || this.expeditionPlan || challengeModes.has(this.modeInfo.mode)) return null;
+    if (!this.modeInfo.combat || this.raidPlan || this.expeditionPlan || challengeModes.has(this.modeInfo.mode)) return null;
     if (this.shift) return Math.max(0, this.shift.remaining);
     if (this.pendingTransition === PHASES.SHIFT) {
       return Math.max(0, this.getPhaseStart(PHASES.SHIFT) - this.matchTime);
@@ -1236,6 +1432,16 @@ export class RunDirector {
 
   end(victory, cause = null) {
     if (!this.running) return;
+    if(this.raidPlan){
+      // A regular director victory is not a raid extraction. Only the exact
+      // physical exit interaction may bank the carried goods.
+      victory=victory===true&&this.raidExtracted;
+      if(!victory){
+        this.raidBanked=0;this.raidExtracted=false;this.raidExitId=null;this.raidStage='failed';
+        this.raidDebrief='Связь с группой потеряна. Переносимый груз и записи не доставлены.';
+        if(this.objective)this.objective.detail=this.raidDebrief;
+      }
+    }
     if (victory) this.playStoryLine('complete');
     this.running = false;
     this.stopRiftEvents();
@@ -1252,7 +1458,7 @@ export class RunDirector {
     if (!this.objective) return;
     if (!this.modeInfo.campaignProgress) this.recordEligible = false;
     if (this.modeInfo.mode === 'trial' || this.customCourse) { this.advanceTrialCheckpoint(); return; }
-    if (this.expeditionPlan||this.modeInfo.mode === 'practice' || this.modeInfo.mode === 'survival' || challengeModes.has(this.modeInfo.mode)) return;
+    if (this.raidPlan||this.expeditionPlan||this.modeInfo.mode === 'practice' || this.modeInfo.mode === 'survival' || challengeModes.has(this.modeInfo.mode)) return;
     if (this.objective.type === 'survive') {
       this.matchTime = Math.min(this.objective.gateTime, this.maxDurationSeconds);
       if (this.matchTime >= this.maxDurationSeconds) this.end(false, 'Окно эвакуации закрыто');
@@ -1264,7 +1470,7 @@ export class RunDirector {
   }
 
   forceShift() {
-    if (this.expeditionPlan||challengeModes.has(this.modeInfo.mode)) { this.recordEligible = false; return; }
+    if (this.raidPlan||this.expeditionPlan||challengeModes.has(this.modeInfo.mode)) { this.recordEligible = false; return; }
     if (this.chapter) this.recordEligible = false;
     if (!this.shift) this.beginRealityShift(false);
     if (this.shift) this.shift.remaining = 0;
@@ -1291,6 +1497,7 @@ export class RunDirector {
     this.running = false;
     this.stopRiftEvents();
     this.riftEvents?.dispose();
+    this.clearRaidMarkers();
     for (const unsubscribe of this.unsubscribers) unsubscribe?.();
     this.unsubscribers.length = 0;
     this.afterUpgrade = null;

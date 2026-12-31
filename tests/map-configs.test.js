@@ -34,9 +34,9 @@ function insideFootprint(map, point, margin = 0) {
   return Math.hypot(x, z) <= innerBoundary - margin;
 }
 
-test('map catalog exposes seven immutable canonical variants and legacy aliases', () => {
+test('map catalog exposes eight immutable canonical variants and legacy aliases', () => {
   assert.equal(DEFAULT_MAP_ID, 'null-grid');
-  assert.deepEqual(MAP_ORDER, ['null-grid', 'sky-foundry', 'sunken-relay','night-district','iron-foundry','frost-station','orbital-rift']);
+  assert.deepEqual(MAP_ORDER, ['null-grid', 'sky-foundry', 'sunken-relay','night-district','iron-foundry','frost-station','orbital-rift','night-city']);
   assert.deepEqual(Object.keys(MAP_CONFIGS), MAP_ORDER);
   assert.equal(resolveMapId('null-lattice'), 'null-grid');
   assert.equal(resolveMapId('zenith-forge'), 'sky-foundry');
@@ -261,7 +261,7 @@ test('movement bounds and surface queries follow each map physical footprint', (
 });
 
 test('RIFTWORLDS: distinct large layouts have connected navigation, supported waypoints and safe props through both phases', () => {
-  for (const id of MAP_ORDER.slice(3)) {
+  for (const id of MAP_ORDER.slice(3,7)) {
     const m=MAP_CONFIGS[id];
     const arena=new Arena({scene:new THREE.Scene(),mapId:id}).build(new CANNON.World());
     assert.ok(m.rift.area>=23000);
@@ -298,7 +298,7 @@ test('RIFTWORLDS: distinct large layouts have connected navigation, supported wa
 
 test('all sixteen RIFTWORLDS roof ramps physically support sustained forward walking',()=>{
   const input={isDown:a=>a==='forward',wasPressed:()=>false,getAxis:(n,p)=>Number(p==='forward')-Number(n==='forward'),consumeLook:()=>({x:0,y:0})};
-  for(const id of MAP_ORDER.slice(3)){
+  for(const id of MAP_ORDER.slice(3,7)){
     const map=MAP_CONFIGS[id],world=new CANNON.World({gravity:new CANNON.Vec3(0,-22,0)}),arena=new Arena({scene:new THREE.Scene(),mapId:id}).build(world);
     for(const roof of map.geometryBoxes.filter(b=>b.role==='surface'&&!b.rotation)) for(const side of [-1,1]){
       const foot=arena.waypoints.find(n=>n.id===roof.name+'_'+side+'_0');

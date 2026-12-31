@@ -1,3 +1,4 @@
+import { createRaidPlan, parseRaidSeed, RAID_MAP_ID } from './raidConfig.js';
 import { createExpeditionPlan, parseExpeditionSeed } from './expeditionConfig.js';
 import { CAMPAIGN_CHAPTERS, getCampaignChapter } from './campaignConfigs.js';
 import { WORKSHOP_ID } from '../world/workshopMap.js';
@@ -15,9 +16,10 @@ export const MODE_CONFIGS = Object.freeze({
   'boss-rush': Object.freeze({ label: 'Боссы', title: 'АРЕНА // ЧЕТЫРЕ СТРАЖА', description: 'Четыре разных стража по одному, с короткой передышкой и восстановлением между раундами.', combat: true, campaignProgress: false }),
   endless: Object.freeze({ label: 'Натиск', title: 'НАТИСК // БЕЗ ПРЕДЕЛА', description: 'Зачищайте составы волн с возрастающей численностью; каждый пятый раунд — страж. Новая волна после победы.', combat: true, campaignProgress: false }),
   expedition: Object.freeze({ label: 'Экспедиция', title: 'ЭКСПЕДИЦИЯ // РАЗВИЛКА', description: 'Seed маршрута определяет расстановку узлов, состав встреч и Стража. Выберите Архив или Резонанс прямо на арене и доберитесь до эвакуации.', combat: true, campaignProgress: false }),
+  raid: Object.freeze({ label: 'Вылазка', title: 'ВЫЛАЗКА // НОЧНОЙ ГОРОД', description: 'Ищите ресурсные тайники и записи Архива. После минимальной загрузки можно покинуть город или продолжить поиск; всё переносимое сохраняется только при эвакуации.', combat: true, campaignProgress: false }),
   daily: Object.freeze({ label: 'Челлендж дня', title: 'ДНЕВНОЙ РАЗЛОМ', description: 'Общий сценарий, карта, сложность и seed на текущую дату UTC. Локальные результаты.', combat: true, campaignProgress: false }),
 });
-export const MODE_ORDER = Object.freeze(['run', 'tutorial', 'practice', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition']);
+export const MODE_ORDER = Object.freeze(['run', 'tutorial', 'practice', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition', 'raid']);
 export const TRIAL_CHECKPOINT_COUNT = 5;
 export const SURVIVAL_WAVE_SECONDS = 60;
 
@@ -71,7 +73,7 @@ function pick(values, random) {
   const index = Number.isFinite(value) ? Math.min(values.length - 1, Math.max(0, Math.floor(value * values.length))) : 0;
   return values[index];
 }
-function makeInfo(mode, { mapId, difficulty, dailyDate = null, seed = null, scenarioId = 'classic', chapter = null, expeditionPlan = null }) {
+function makeInfo(mode, { mapId, difficulty, dailyDate = null, seed = null, scenarioId = 'classic', chapter = null, expeditionPlan = null, raidPlan = null }) {
   const scenario = SCENARIO_CONFIGS[scenarioId];
   const resolved = resolveMapId(mapId);
   const custom = mode === 'practice' && resolved === WORKSHOP_ID;
@@ -81,6 +83,7 @@ function makeInfo(mode, { mapId, difficulty, dailyDate = null, seed = null, scen
     dailyDate, seed, scenarioId, scenarioName: scenario.name, scenarioDescription: scenario.description,
     checkpointCount: custom ? resolveMapConfig(resolved).workshop.checkpointCount : mode === 'trial' ? TRIAL_CHECKPOINT_COUNT : 0,
     ...(custom ? { title:'КОНСТРУКТОР // ТЕСТ ТРАССЫ',description:'Пройдите контрольные точки и финиш. Результат не сохраняется.' } : {}),
+    ...(raidPlan ? {raidPlan,raidSeed:seed,scenarioName:'Вылазка #'+seed,scenarioDescription:'Собрать ресурсы и выбрать выход. Потеря при неудаче.'} : {}),
     ...(expeditionPlan ? { expeditionPlan, expeditionSeed: seed, scenarioName: 'Маршрут #' + seed, scenarioDescription: 'Архив или Резонанс: выбор меняет задачи и эвакуацию.' } : {}),
     ...(chapter ? { chapterId: chapter.id, chapterTitle: chapter.title, chapterNumber: CAMPAIGN_CHAPTERS.indexOf(chapter) + 1, briefing: chapter.briefing } : {}),
   });
@@ -98,11 +101,16 @@ export function getDailyChallenge(date = new Date()) {
   });
 }
 
-export function createModeInfo({ mode = null, tutorial = false, mapId = DEFAULT_MAP_ID, difficulty = 'normal', dailyDate, scenarioId = 'classic', chapterId, expeditionSeed } = {}, random = Math.random) {
+export function createModeInfo({ mode = null, tutorial = false, mapId = DEFAULT_MAP_ID, difficulty = 'normal', dailyDate, scenarioId = 'classic', chapterId, expeditionSeed, raidSeed } = {}, random = Math.random) {
   const selected = tutorial || mode === 'tutorial' ? 'tutorial' : own(MODE_CONFIGS, mode) ? mode : 'run';
   if (selected === 'daily') {
     // The menu always starts today's challenge; only a retry supplies a pinned UTC date.
     return getDailyChallenge(dailyDate ?? new Date());
+  }
+  if(selected==='raid'){
+    const seed=parseRaidSeed(raidSeed,random);
+    const map=resolveMapConfig(RAID_MAP_ID);
+    return makeInfo(selected,{mapId:RAID_MAP_ID,difficulty,seed,raidPlan:createRaidPlan(seed,map)});
   }
   if (selected === 'expedition') {
     const seed=parseExpeditionSeed(expeditionSeed,random);
@@ -126,6 +134,6 @@ export function modeMetadata(info, { checkpointsCompleted = 0, wave = 0, roundsC
     mode: config.mode, modeLabel: config.label, modeTitle: config.title, scenarioId: config.scenarioId,
     scenarioName: config.scenarioName, dailyDate: config.dailyDate, seed: config.seed,
     mapId: config.mapId, difficulty: config.difficulty, checkpointsCompleted, checkpointCount: config.checkpointCount,
-    wave, roundsCompleted, ...(config.expeditionPlan ? {expeditionSeed:config.seed} : {}), ...(config.chapterId ? { chapterId: config.chapterId, chapterTitle: config.chapterTitle, chapterNumber: config.chapterNumber, briefing: config.briefing } : {}), campaignProgress: config.campaignProgress, recordEligible: Boolean(recordEligible),
+    wave, roundsCompleted, ...(config.raidPlan?{raidSeed:config.seed}:{}), ...(config.expeditionPlan ? {expeditionSeed:config.seed} : {}), ...(config.chapterId ? { chapterId: config.chapterId, chapterTitle: config.chapterTitle, chapterNumber: config.chapterNumber, briefing: config.briefing } : {}), campaignProgress: config.campaignProgress, recordEligible: Boolean(recordEligible),
   };
 }

@@ -29,6 +29,8 @@ export const ACHIEVEMENTS = Object.freeze([
   { id: 'daily_record', name: 'ПЕРВЫЙ ДЕНЬ', description: 'Записать результат ежедневного задания.', test: ({ progression }) => progression.dailyResults.length >= 1 },
   { id: 'expedition_first', name: 'ЗА ГОРИЗОНТОМ', description: 'Успешно завершить первую экспедицию.', test: ({ progression }) => progression.modeStats.expedition?.wins >= 1 },
   { id: 'expedition_veteran', name: 'КАРТОГРАФ', description: 'Успешно завершить пять экспедиций.', test: ({ progression }) => progression.modeStats.expedition?.wins >= 5 },
+  { id: 'raid_first', name: 'ВОЗВРАЩЕНИЕ', description: 'Успешно эвакуироваться из городского рейда.', test: ({ progression }) => progression.armory?.raidInventory?.extractions >= 1 },
+  { id: 'raid_research', name: 'АРХИВАРИУС', description: 'Вывезти 50 единиц ресурсов из рейдов.', test: ({ progression }) => progression.armory?.raidInventory?.banked >= 50 },
   { id: 'daily_rhythm', name: 'РИТМ НУЛЯ', description: 'Записать результаты в три разные даты.', test: ({ progression }) => progression.dailyResults.length >= 3 },
 ].map(Object.freeze));
 
@@ -122,6 +124,7 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
   }
   const settled=settleArmoryRun(profile,result,modeInfo,{now});
   profile=settled.profile;
+  if(mode==='raid'&&!settled.raidAccepted)return {...resultEnvelope,profile,coinsAwarded:settled.coinsAwarded??0};
   // Reuse the same mutation's settled wallet instead of overwriting it with
   // the pre-run normalized snapshot while applying stats/history.
   details.armory=profile.progression?.armory ?? details.armory;
@@ -194,6 +197,6 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
   profile.progression.achievements = clone(entries);
   return {
     profile, mode, summary: run, newBest: better && (mode === 'trial' || !!previousBest || run.score > 0 || run.victory),
-    unlocked, coinsAwarded:settled.coinsAwarded, contractsAwarded:settled.contractsAwarded??[], accepted: !dailyRetry || improvedDaily, duplicate: dailyRetry, xpAwarded: mode === 'normal' ? run.xpEarned : 0,
+    unlocked, coinsAwarded:settled.coinsAwarded, contractsAwarded:settled.contractsAwarded??[], raidBankedAwarded:settled.raidBankedAwarded??0,raidArtifactsAwarded:settled.raidArtifactsAwarded??[], accepted: !dailyRetry || improvedDaily, duplicate: dailyRetry, xpAwarded: mode === 'normal' ? run.xpEarned : 0,
   };
 }

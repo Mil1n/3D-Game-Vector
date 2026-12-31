@@ -18,7 +18,7 @@ const tick=(arena,world,player=null,input=idle)=>{
   world.step(1/60);
 };
 test('Overdrive interiors are roofed and passable through opposite portals on all four RIFT maps',()=>{
-  for(const id of MAP_ORDER.slice(3)){
+  for(const id of MAP_ORDER.slice(3,7)){
     const {arena,world}=create(id);
     const m=MAP_CONFIGS[id];
     assert.equal(m.rift.interiors.length,2);
@@ -48,7 +48,7 @@ test('Overdrive interiors are roofed and passable through opposite portals on al
   }
 });
 test('all eight lifts carry a real player from ground onto a roof, reset and follow physics visuals',()=>{
-  for(const id of MAP_ORDER.slice(3)){
+  for(const id of MAP_ORDER.slice(3,7)){
     const {arena,world}=create(id);
     for(const platform of arena.platforms){
       arena.reset();
