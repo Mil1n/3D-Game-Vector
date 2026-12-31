@@ -1,3 +1,4 @@
+import { settleArmoryRun } from './armoryEconomy.js';
 import { advanceCampaignProgress, isCampaignChapterUnlocked, getCampaignChapter } from '../configs/campaignConfigs.js';
 import {
   PROGRESSION_CONFIG, RUN_MODES, cosmeticUnlocks, isBetterRun, levelFromExperience,
@@ -94,7 +95,7 @@ function addAchievements(profile, progression, run, stats, now) {
  * have their own journal and records. Practice is excluded entirely.
  */
 export function applyRunProgression(current, result = {}, { now = new Date().toISOString(), modeInfo = {} } = {}) {
-  const profile = clone(current);
+  let profile = clone(current);
   const mode = normalizeRunMode(modeInfo.mode ?? result.mode);
   const dailyKey = normalizeDailyKey(modeInfo.dailyDate ?? modeInfo.dailyKey ?? result.dailyKey ?? result.dailyDate);
   const run = normalizeRunEntry({
@@ -105,17 +106,23 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
     at: now, xpEarned: result.xp ?? result.experience ?? result.xpEarned ?? 0,
   }, mode);
   const details = normalizeProgressionDetails(profile);
-  const resultEnvelope = { profile, mode, summary: { ...run, xpEarned: 0 }, newBest: false, unlocked: [], accepted: false, duplicate: false, xpAwarded: 0 };
-  if (result.recordEligible === false || modeInfo.recordEligible === false || mode === 'practice' || mode === 'daily' && !run.dailyKey || mode === 'trial' && run.victory && run.duration <= 0) return resultEnvelope;
-  if (mode === 'story' && (!run.chapterId || !isCampaignChapterUnlocked(run.chapterId, details.campaignCompleted) || getCampaignChapter(run.chapterId)?.mapId !== run.mapId)) return resultEnvelope;
-  if (run.id && details.seenRunIds.includes(run.id)) return { ...resultEnvelope, duplicate: true };
+  const resultEnvelope = { profile, mode, summary: { ...run, xpEarned: 0 }, newBest: false, unlocked: [], accepted: false, duplicate: false, xpAwarded: 0, coinsAwarded:0 };
+  const rejected = (extra = {}) => ({ ...resultEnvelope, ...extra, profile:settleArmoryRun(profile,result,modeInfo,{accepted:false}).profile });
+  if (result.recordEligible === false || modeInfo.recordEligible === false || mode === 'practice' || mode === 'daily' && !run.dailyKey || mode === 'trial' && run.victory && run.duration <= 0) return rejected();
+  if (mode === 'story' && (!run.chapterId || !isCampaignChapterUnlocked(run.chapterId, details.campaignCompleted) || getCampaignChapter(run.chapterId)?.mapId !== run.mapId)) return rejected();
+  if (run.id && details.seenRunIds.includes(run.id)) return rejected({duplicate:true});
 
   const existingDaily = mode === 'daily' ? details.dailyResults.find((entry) => entry.dailyKey === run.dailyKey) : null;
   // Dates discarded because of the rolling storage bound cannot re-enter as
   // new results, even if a stale browser or a manipulated clock replays them.
   if (mode === 'daily' && !existingDaily && details.dailyCutoff && run.dailyKey <= details.dailyCutoff) {
-    return { ...resultEnvelope, duplicate: true };
+    return rejected({duplicate:true});
   }
+  const settled=settleArmoryRun(profile,result,modeInfo);
+  profile=settled.profile;
+  // Reuse the same mutation's settled wallet instead of overwriting it with
+  // the pre-run normalized snapshot while applying stats/history.
+  details.armory=profile.progression?.armory ?? details.armory;
   const dailyRetry = !!existingDaily;
   const improvedDaily = !dailyRetry || isBetterRun(run, existingDaily, 'daily');
   if (run.id) details.seenRunIds = [run.id, ...details.seenRunIds.filter((id) => id !== run.id)].slice(0, PROGRESSION_CONFIG.recentRunIdLimit);
@@ -185,6 +192,6 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
   profile.progression.achievements = clone(entries);
   return {
     profile, mode, summary: run, newBest: better && (mode === 'trial' || !!previousBest || run.score > 0 || run.victory),
-    unlocked, accepted: !dailyRetry || improvedDaily, duplicate: dailyRetry, xpAwarded: mode === 'normal' ? run.xpEarned : 0,
+    unlocked, coinsAwarded:settled.coinsAwarded, accepted: !dailyRetry || improvedDaily, duplicate: dailyRetry, xpAwarded: mode === 'normal' ? run.xpEarned : 0,
   };
 }

@@ -54,7 +54,7 @@ const NULL_LATTICE = {
     names: ['INGRESS', 'RELAY', 'FRACTURE', 'FOUNDRY', 'ARCHIVE', 'NULL'],
     radius: 35,
     pillarBands: [
-      { radius: 20.5, size: [1.6, 5.4, 1.6], y: 2 },
+      { radius: 20.5, angleOffset: 0.32, size: [1.6, 5.4, 1.6], y: 2 },
       { radius: 38.5, size: [1.6, 5.4, 1.6], y: 2 },
       { radius: 53.5, size: [1.6, 7.5, 1.6], y: 2.75 },
     ],
@@ -82,8 +82,8 @@ const NULL_LATTICE = {
   shifts: {
     bridges: {
       entries: [
-        { angle: 0, radius: 19.25, activeY: 1.28, inactiveY: -4.2, size: [4.8, 0.62, 8.4], startActive: true },
-        { angle: Math.PI, radius: 19.25, activeY: 1.28, inactiveY: -4.2, size: [4.8, 0.62, 8.4], startActive: false },
+        { angle: -0.32, radius: 19.25, activeY: 1.01, inactiveY: -4.2, rotationX: -Math.atan2(2.5, 9.2), size: [4.8, 0.62, Math.hypot(9.2,2.5)], startActive: true },
+        { angle: Math.PI - 0.32, radius: 19.25, activeY: 1.01, inactiveY: -4.2, rotationX: -Math.atan2(2.5, 9.2), size: [4.8, 0.62, Math.hypot(9.2,2.5)], startActive: false },
       ],
     },
     doors: { count: 4, angleOffset: 0.5, radius: 36.4, closedY: 2.1, openY: -3.2, size: [5.8, 4.1, 0.8] },
@@ -200,7 +200,7 @@ const ZENITH_FORGE = {
     names: ['CRUCIBLE', 'QUENCH', 'HAMMER', 'VENT', 'CROWN'],
     radius: 35,
     pillarBands: [
-      { radius: 19, size: [1.8, 9.5, 1.8], y: 3.75 },
+      { radius: 19, angleOffset: 0.32, size: [1.8, 9.5, 1.8], y: 3.75 },
       { radius: 35, size: [2.2, 12, 2.2], y: 5.4 },
       { radius: 51.5, size: [1.8, 13, 1.8], y: 5.7 },
     ],
@@ -212,7 +212,7 @@ const ZENITH_FORGE = {
   },
   geometryBoxes: [
     { name: 'SMELTER_NORTH', role: 'structure', size: [8, 10, 8], position: [0, 5, -32.5], material: 'structure', wall: true },
-    { name: 'SMELTER_SOUTH_EAST', role: 'structure', size: [7, 8, 7], position: [28.5, 4, 19.5], material: 'structure', wall: true },
+    { name: 'SMELTER_SOUTH_EAST', role: 'structure', size: [7, 8, 7], position: [31, 4, 12], material: 'structure', wall: true },
     { name: 'SMELTER_SOUTH_WEST', role: 'structure', size: [7, 8, 7], position: [-28.5, 4, 19.5], material: 'structure', wall: true },
   ],
   central: {
@@ -231,8 +231,8 @@ const ZENITH_FORGE = {
   shifts: {
     bridges: {
       entries: [
-        { angle: 0, radius: 17.75, activeY: 2.05, inactiveY: -4.4, size: [5.2, 0.7, 8.6], startActive: true },
-        { angle: Math.PI * 4 / 5, radius: 34, activeY: 5.6, inactiveY: -4.4, size: [5.2, 0.7, 10], startActive: false },
+        { angle: -0.33, radius: 17.75, activeY: 1.73, inactiveY: -4.4, rotationX: -Math.atan2(4,9.1), size: [5.2, 0.7, Math.hypot(9.1,4)], startActive: true },
+        { angle: Math.PI * 4 / 5 + 0.29, radius: 34, activeY: 5.21, inactiveY: -4.4, rotationX: -Math.atan2(3,12.5), size: [5.2, 0.7, Math.hypot(12.5,3)], startActive: false },
       ],
     },
     doors: { count: 5, angleOffset: 0, radius: 33.5, closedY: 6.1, openY: -4, size: [5.8, 4.8, 0.8] },

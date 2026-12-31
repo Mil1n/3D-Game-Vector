@@ -1,3 +1,4 @@
+import { beginArmoryRun, cancelArmoryRun, applyArmoryAction, getArmoryState } from './armoryEconomy.js';
 import { EventBus } from './EventBus.js';
 import {
   PROGRESSION_CONFIG, cosmeticUnlocks, getCosmeticCatalog, getMasteryCatalog, levelFromExperience, normalizeProgressionDetails, normalizeRunMode,
@@ -438,7 +439,7 @@ export class SaveManager {
   }
 
   async recordModeResult(modeInfo = {}, stats = {}, id = DEFAULT_PROFILE_ID) {
-    if (modeInfo.recordEligible === false || stats.recordEligible === false || normalizeRunMode(modeInfo.mode ?? stats.mode) === 'practice') {
+    if (!stats.economyRunId && !modeInfo.economyRunId && (modeInfo.recordEligible === false || stats.recordEligible === false || normalizeRunMode(modeInfo.mode ?? stats.mode) === 'practice')) {
       const current = this.currentProfile?.id === id ? this.getProfile() : createDefaultProfile(id);
       return applyRunProgression(current, stats, { modeInfo });
     }
@@ -452,6 +453,37 @@ export class SaveManager {
     this.eventBus.emit('progression:updated', result);
     return result;
   }
+
+  getArmoryState() { return getArmoryState(this.getProfile() ?? {}); }
+
+  async beginEconomyRun(modeInfo = {}, id = DEFAULT_PROFILE_ID) {
+    let ticket;
+    await this.updateProfile(profile => {
+      const result=beginArmoryRun(profile,modeInfo);
+      ticket=result.id;
+      return result.profile;
+    },id);
+    return ticket;
+  }
+
+  async cancelEconomyRun(ticket,id=DEFAULT_PROFILE_ID) {
+    if(typeof ticket!=='string')return;
+    await this.updateProfile(profile=>cancelArmoryRun(profile,ticket),id);
+  }
+
+  async #armoryAction(action,id) {
+    let result;
+    const profile=await this.updateProfile(profile=>{
+      result=applyArmoryAction(profile,action);
+      return result.profile;
+    },id);
+    const {profile:_draft,...outcome}=result;
+    return {...outcome,state:getArmoryState(profile)};
+  }
+
+  purchaseSkin(skinId,id=DEFAULT_PROFILE_ID) { return this.#armoryAction({type:'purchase',skinId},id); }
+  openCase(id=DEFAULT_PROFILE_ID) { return this.#armoryAction({type:'case'},id); }
+  equipSkin(scope,skinId,id=DEFAULT_PROFILE_ID) { return this.#armoryAction({type:'equip',scope,skinId},id); }
 
   async selectCosmetic(kind, cosmeticId, id = DEFAULT_PROFILE_ID) {
     return this.updateProfile((profile) => {
@@ -485,6 +517,7 @@ export class SaveManager {
       const parsed = typeof serialized === 'string' ? JSON.parse(serialized) : serialized;
       const profile = validateProfile(parsed, id);
       profile.id = id;
+      profile.progression.armory.activeRun=null;
       await this.#saveInternal(profile, id);
       return deepClone(this.currentProfile);
     });

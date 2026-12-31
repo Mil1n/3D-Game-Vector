@@ -1,3 +1,4 @@
+import { getArmoryState } from './armoryEconomy.js';
 import { canUseClassLoadout, normalizeClassLoadout, CLASS_ORDER, CLASS_SKILLS } from '../configs/classConfigs.js';
 import { levelFromExperience } from '../configs/progressionConfig.js';
 import { isCampaignChapterUnlocked, getCampaignChapter } from '../configs/campaignConfigs.js';
@@ -178,6 +179,10 @@ export class Game {
     this.adaptiveQualityReduced = false;
     this.lastHud = {};
     this.profileSaveTimer = 0;
+    this.economyRunPromise=null;
+    this.economyEligible=false;
+    this.economyRunReady=false;
+    this.armoryKillIds=new Set();
     this.pointerLockWarningShown = false;
     this.unsubscribers = [];
     this._frame = (timestamp) => this.frame(timestamp);
@@ -200,6 +205,7 @@ export class Game {
       this.ui.showLoading(0.32, 'Формирование Нулевой решётки');
       this.createSimulation();
       this.weapons?.setOperatorTheme?.(profile.progression?.loadout?.theme);
+      this.applyWeaponSkins(profile);
       await this.assets.loadAll({ strict: false });
 
       this.ui.showLoading(0.78, 'Синхронизация боевых систем');
@@ -372,6 +378,23 @@ export class Game {
         this.ui.setProfile?.(this.decorateProfile(updated));
       } catch (error) { this.ui.showToast({type:'warning',title:'Классы',message:error.message??'Не удалось сохранить выбор.'}); }
     });
+    on('ui:armory-action', async ({action,id,scope}={}) => {
+      if(!this.state.is(GAME_STATES.MAIN_MENU)){this.ui.armoryView?.complete({ok:false,reason:'invalid-action'});return;}
+      try{
+        const result=action==='purchase'?await this.save.purchaseSkin(id):action==='equip'?await this.save.equipSkin(scope,id):action==='open'?await this.save.openCase():{ok:false,reason:'invalid-action'};
+        const profile=this.save.getProfile();
+        this.ui.profile=this.decorateProfile(profile);
+        if(result.ok)this.applyWeaponSkins(profile);
+        this.ui.armoryView?.complete(result);
+      }catch(error){
+        console.warn('[Game] Armory mutation failed.',error);
+        this.ui.armoryView?.complete({ok:false,reason:'internal',state:this.save.getArmoryState?.()});
+      }
+    });
+    on('ui:armory-open',()=>{
+      this.returnToMenu();
+      this.ui.showArmory?.();
+    });
     on('ui:resume', () => void this.resume());
     on('ui:restart', () => void this.restartMatch());
     on('ui:menu', () => void this.returnToMenu());
@@ -406,6 +429,7 @@ export class Game {
     on('ui:reset-save', async () => {
       window.clearTimeout(this.profileSaveTimer);
       const profile = await this.save.reset();
+      this.applyWeaponSkins(profile);
       this.weapons?.setOperatorTheme?.(profile.progression?.loadout?.theme);
       applyProfileAppearance(document.documentElement, profile);
       this.ui.profile = this.decorateProfile(profile);
@@ -450,7 +474,7 @@ export class Game {
 
     on('director:hud', (hud) => {
       const parkour=this.player?.getParkourState?.() ?? {};
-      this.lastHud = { ...this.lastHud, ...hud, ...parkour, parkourEnabled:Boolean(this.arena?.mapConfig?.rift), classState:this.player?.getClassState?.() };
+      this.lastHud = { ...this.lastHud, ...hud, ...parkour, parkourEnabled:Boolean(this.arena?.mapConfig?.rift), classState:this.player?.getClassState?.(), coinPending:this.economyEligible&&this.economyRunReady?Math.min(this.armoryKillIds?.size??0,this.director?.stats?.kills??0):null };
       this.ui.updateHUD(this.lastHud);
       const objective = this.director?.objective;
       this.navigator?.update({
@@ -583,6 +607,9 @@ export class Game {
       this.audio?.playCombatConfirmation?.(impact);
     });
     on('enemy:killed', ({ id, type, headshot, score }) => {
+      // Only a real dead actor from this simulation contributes. A repeated
+      // death notification cannot add a second coin, and debug disqualifies.
+      if(this.economyEligible && this.director?.running && typeof id==='string' && this.enemies?.enemies?.some(e=>e.id===id&&e.dead===true)) this.armoryKillIds?.add(id);
       const labels = { trooper: 'Штурмовик', hunter: 'Охотник', warden: 'Страж Разлома' };
       this.ui.updateHUD({ killfeed: { id, enemy: labels[type] ?? ENEMY_CONFIGS[type]?.name ?? type, headshot, score } });
     });
@@ -622,6 +649,7 @@ export class Game {
     on('player:dashStarted', () => this.audio.playEffect('dash'));
     on('debug:toggle', () => { this.debugRefresh = 0; });
     on('debug:command', () => {
+      if(this.director?.running){this.economyEligible=false;this.ui.updateHUD?.({coinPending:null});}
       if (this.director?.running && this.matchModeInfo?.campaignProgress === false) this.director.recordEligible = false;
     });
   }
@@ -714,7 +742,7 @@ export class Game {
       const state = this.momentum.getState().overdrive;
       return state.active ? `${state.remaining.toFixed(1)} s` : state.ready ? 'ready' : 'charging';
     });
-    this.debug.registerCommand('filloverdrive', () => this.debug.hooks.fillOverdrive(), 'charge Overdrive');
+    this.debug.registerCommand('filloverdrive', () => {this.economyEligible=false;return this.debug.hooks.fillOverdrive();}, 'charge Overdrive');
   }
 
   async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic', chapterId = null } = {}) {
@@ -801,6 +829,7 @@ export class Game {
       this.upgrades.random = Math.random;
     }
     this.weapons.reset();
+    this.applyWeaponSkins?.(profile);
     // Prior debug flags must not carry into separately recorded challenges.
     if (!modeInfo.campaignProgress) this.weapons.setInfiniteAmmo?.(false);
     this.resetCameraPresentation?.();
@@ -810,13 +839,26 @@ export class Game {
     this.setOverdriveEffects?.(false, {}, 'reset');
     this.director.reset({ difficulty: this.matchDifficulty, tutorial: this.matchTutorial, modeInfo });
     this.achievements.beginRun();
+    // Start the local one-use economy ticket without blocking pointer lock.
+    // The result path waits for it; switching modes or aborting invalidates it.
+    this.armoryKillIds=new Set();
+    this.economyEligible=!!modeInfo.combat && modeInfo.mode!=='tutorial' && !this.weapons.infiniteAmmo && !this.enemies.aiFrozen;
+    this.economyRunReady=false;
+    const pending=Promise.resolve(this.save?.beginEconomyRun?.(modeInfo)).catch(error=>{
+      console.warn('[Game] Economy ticket unavailable.',error);
+      return null;
+    });
+    this.economyRunPromise=pending;
+    void pending.then(ticket=>{
+      if(this.economyRunPromise===pending){this.economyRunReady=Boolean(ticket);if(!ticket)this.economyEligible=false;}
+    });
     this.lastHud = {};
     this.tutorialStep = 0;
     this.tutorialMovement = 0;
     this.tutorialComplete = !this.matchTutorial;
     this.ui.setMode?.(modeInfo);
     this.ui.showHUD();
-    this.ui.updateHUD?.({ classState:this.player.getClassState?.(),storyTransmission:null });
+    this.ui.updateHUD?.({ classState:this.player.getClassState?.(),storyTransmission:null,coinPending:null });
     this.ui.showInputActivation?.({ fallback: this.input.isFallbackActive });
     if (this.input.isPointerLocked) this.ui.hideInputActivation?.();
     this.director.start();
@@ -911,19 +953,30 @@ export class Game {
     this.audio.play(victory ? 'victory' : 'defeat');
     const modeInfo = this.matchModeInfo ?? createModeInfo({ difficulty: this.matchDifficulty, tutorial: this.matchTutorial, mapId: this.matchMapId });
     // Keep campaign achievements and lifetime stats untouched in the dedicated modes.
-    let progress = { newBest: false };
-    const result = { ...stats, victory };
+    let progress = { newBest: false, coinsAwarded:0 };
+    const ticketPromise=this.economyRunPromise;
+    const economyKills=this.armoryKillIds?.size??0;
+    const eligible=this.economyEligible && stats?.recordEligible!==false && this.director?.recordEligible!==false;
+    this.economyRunPromise=null;
+    this.economyRunReady=false;
+    this.economyEligible=false;
     try {
-      if (modeInfo.campaignProgress) progress = await this.achievements.finishRun(victory, stats);
-      else if (['trial', 'survival', 'daily', 'story', 'boss-rush', 'endless'].includes(modeInfo.mode) && stats?.recordEligible !== false && this.director?.recordEligible !== false) {
-        progress = await this.save.recordModeResult?.(modeInfo, result) ?? progress;
+      const economyRunId=await (ticketPromise??Promise.resolve(null));
+      const result = { ...stats, victory, mode:modeInfo.mode, mapId:modeInfo.mapId, difficulty:modeInfo.difficulty,
+        chapterId:modeInfo.chapterId, dailyDate:modeInfo.dailyDate, scenarioId:modeInfo.scenarioId,
+        economyRunId, economyEligible:eligible, economyKills };
+      if (modeInfo.campaignProgress) progress = await this.achievements.finishRun(victory, result);
+      else if (['trial', 'survival', 'daily', 'story', 'boss-rush', 'endless'].includes(modeInfo.mode)) {
+        // Even a disqualified attempt must consume the ticket without credit.
+        if (stats?.recordEligible!==false && this.director?.recordEligible!==false) progress=await this.save.recordModeResult?.(modeInfo,result)??progress;
+        else if(economyRunId) await this.save.cancelEconomyRun?.(economyRunId);
       }
     } catch (error) {
       console.warn('[Game] Could not persist run results.', error);
       this.ui.showToast({ type: 'warning', title: 'Сохранение', message: 'Результат показан, но профиль не удалось обновить.' });
     }
     this.ui.profile = this.decorateProfile?.(this.save.getProfile()) ?? this.save.getProfile();
-    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, xp:modeInfo.campaignProgress ? stats?.xp : 0, victory, cause, newBest: Boolean(progress.newBest), modeInfo });
+    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, xp:modeInfo.campaignProgress ? stats?.xp : 0, victory, cause, newBest: Boolean(progress.newBest), coinsAwarded:progress.coinsAwarded??0, modeInfo });
   }
 
   restartMatch() {
@@ -936,6 +989,9 @@ export class Game {
   }
 
   returnToMenu({ show = true } = {}) {
+    const abandoned=this.economyRunPromise;this.economyRunPromise=null;
+    this.economyEligible=false;this.economyRunReady=false;this.armoryKillIds?.clear();
+    if(abandoned) void abandoned.then(id=>id?this.save?.cancelEconomyRun?.(id):null).catch(()=>{});
     this.resetSimulationTiming();
     this.director?.stopRiftEvents?.();
     this.adaptiveQualityReduced = false;
@@ -1034,6 +1090,7 @@ export class Game {
     this.enemies?.setHitReactionIntensity(settings.gameplay.enemyHitReaction, settings.accessibility.reducedMotion);
     this.player?.setRecoilIntensity(settings.gameplay.weaponRecoil, settings.accessibility.reducedMotion);
     this.weapons?.setRecoilIntensity(settings.gameplay.weaponRecoil, settings.accessibility.reducedMotion);
+    this.weapons?.setAutoReloadEnabled?.(settings.controls.autoReload??true);
     this.weapons?.setSwayIntensity?.(settings.gameplay.weaponSway, settings.accessibility.reducedMotion);
     this.player?.setSlideTiltIntensity?.(settings.gameplay.slideTilt, settings.accessibility.reducedMotion);
     this.weapons?.setSlideTiltIntensity?.(settings.gameplay.slideTilt, settings.accessibility.reducedMotion);
@@ -1044,6 +1101,11 @@ export class Game {
     this.audio.setMuted(settings.audio.muted);
     document.documentElement.style.setProperty('--ui-scale', String(settings.accessibility.uiScale ?? 1));
     document.documentElement.style.setProperty('--crosshair-color', settings.gameplay.crosshairColor);
+  }
+
+  applyWeaponSkins(profile = {}) {
+    const {equipped}=getArmoryState(profile);
+    for(const [weaponId,skinId] of Object.entries(equipped)) this.weapons?.setWeaponSkin?.(weaponId,skinId);
   }
 
   decorateProfile(profile = {}) {

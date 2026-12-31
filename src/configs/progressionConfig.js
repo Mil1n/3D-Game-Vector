@@ -1,3 +1,4 @@
+import { normalizeArmory, getArmoryState } from '../core/armoryEconomy.js';
 import { MAP_ORDER } from './mapConfigs.js';
 import { normalizeClassLoadout } from './classConfigs.js';
 import { normalizeCampaignProgress, getCampaignChapter } from './campaignConfigs.js';
@@ -228,7 +229,7 @@ export function normalizeProgressionDetails(profile = {}) {
   const modeStats = normalizeModeStats(source.modeStats, profile, personalBests, runHistory);
   const mastery = masteryWithState(modeStats, dailyResults, source.mastery);
   const seenRunIds = [...new Set([...unique(source.seenRunIds), ...runHistory.map((entry) => entry.id).filter(Boolean)])].slice(0, PROGRESSION_CONFIG.recentRunIdLimit);
-  return { loadout, mastery, runHistory, personalBests, mapBests, dailyResults, modeStats, seenRunIds, dailyCutoff, campaignCompleted: normalizeCampaignProgress(source.campaignCompleted), classLoadout: normalizeClassLoadout(source.classLoadout,level) };
+  return { armory:normalizeArmory(source.armory), loadout, mastery, runHistory, personalBests, mapBests, dailyResults, modeStats, seenRunIds, dailyCutoff, campaignCompleted: normalizeCampaignProgress(source.campaignCompleted), classLoadout: normalizeClassLoadout(source.classLoadout,level) };
 }
 
 export function getCosmeticCatalog(profile = {}) {
@@ -249,7 +250,7 @@ export function getProgressionView(profile = {}) {
   const levelProgress = nextLevelExperience === null ? 100 : Math.min(100, Math.max(0, (totalXp - previous) / (nextLevelExperience - previous) * 100));
   return {
     level, totalXp, nextLevelExperience, experienceToNext: nextLevelExperience === null ? 0 : Math.max(0, nextLevelExperience - totalXp),
-    levelProgress, loadout: details.loadout, mastery: details.mastery,
+    levelProgress, armory:getArmoryState(profile), loadout: details.loadout, mastery: details.mastery,
     runHistory: details.runHistory, personalBests: details.personalBests, mapBests: details.mapBests, dailyResults: details.dailyResults,
     modeStats: details.modeStats, campaignCompleted: details.campaignCompleted, classLoadout: details.classLoadout, cosmetics: cosmeticsWithState(profile, level, details.loadout), masteryCatalog: masteriesWithState(details.mastery),
   };

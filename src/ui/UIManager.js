@@ -1,3 +1,5 @@
+import { ArmoryView } from './ArmoryView.js';
+import { getArmoryState } from '../core/armoryEconomy.js';
 import { CLASS_DEFINITIONS, CLASS_ORDER, CLASS_SKILLS, classSkillBudget, normalizeClassLoadout } from '../configs/classConfigs.js';
 import { LevelEditor } from './LevelEditor.js';
 import { CAMPAIGN_CHAPTERS, getCampaignChapter, isCampaignChapterUnlocked, getNextCampaignChapter } from '../configs/campaignConfigs.js';
@@ -85,6 +87,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     mouseSensitivity: 0.55,
     invertY: false,
     rawInput: true,
+    autoReload:true,
     bindings: { forward: 'KeyW', backward: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', sprint: 'ShiftLeft', crouch: 'ControlLeft', dash: 'KeyQ', overdrive: 'KeyF', classAbility: 'KeyV', interact: 'KeyE', reload: 'KeyR' },
   },
   gameplay: { difficulty: 'normal', fov: 82, sprintFov: 92, headBob: 0.55, cameraShake: 0.65, weaponRecoil: 0.85, weaponSway: 0.8, slideTilt: 0.75, hitStop: 0.8, enemyHitReaction: 0.85, subtitles: true, crosshairColor: '#64f4ff', aimMode: 'hold', crouchMode: 'hold' },
@@ -229,7 +232,7 @@ export class UIManager {
         <section class="hud-mode hud-panel" data-hud-panel="mode" hidden><span data-hud="mode-label"></span><strong data-hud="mode-detail"></strong><small data-hud="mode-badges"></small></section>
         <section class="rift-event hud-panel" data-hud-panel="rift-event" hidden><span data-hud="rift-district"></span><strong data-hud="rift-title"></strong><small data-hud="rift-detail"></small></section>
         <section class="hud-anomaly hud-panel" data-hud-panel="anomaly"><div class="anomaly-radar" aria-hidden="true"><i></i><i></i><i></i></div><div><span>АНОМАЛИЯ</span><strong data-hud="anomaly">Сеть стабильна</strong></div><output data-hud="shift-countdown">СИНХРОН</output></section>
-        <div class="hud-score"><div data-hud-panel="score"><span>СЧЁТ</span><strong data-hud="score">0</strong></div><div data-hud-panel="combo"><span>СЕРИЯ</span><strong data-hud="combo">×1</strong></div></div>
+        <div class="hud-score"><div class="coin-pending" data-hud-panel="coins" hidden><span>МОНЕТЫ ЗА СЕАНС</span><strong data-hud="coins">+0</strong></div><div data-hud-panel="score"><span>СЧЁТ</span><strong data-hud="score">0</strong></div><div data-hud-panel="combo"><span>СЕРИЯ</span><strong data-hud="combo">×1</strong></div></div>
         <section class="momentum-card hud-panel" data-hud-panel="momentum" data-rank="D" role="meter" aria-label="Momentum" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="momentum-rank"><span>STYLE</span><strong data-hud="momentum-rank">D</strong></div><div class="momentum-readout"><header><span>MOMENTUM</span><b data-hud="momentum-multiplier">×1.00</b></header><div class="momentum-meter"><i data-meter="momentum"></i><b></b><b></b><b></b></div><div class="momentum-action"><strong data-hud="momentum-action">ДЕРЖИТЕ ТЕМП</strong><output data-hud="momentum-action-time"></output></div></div></section>
         <section class="story-radio hud-panel" data-hud-panel="story-radio" hidden><span data-hud="story-speaker"></span><p data-hud="story-line"></p></section><div class="killfeed" data-hud="killfeed" aria-live="polite" aria-label="Уведомления о ликвидациях"></div>
         <div class="damage-direction" aria-hidden="true"><i data-damage="front"></i><i data-damage="right"></i><i data-damage="back"></i><i data-damage="left"></i></div>
@@ -274,6 +277,7 @@ export class UIManager {
     this._hideHud();
     const stats = this.profile?.stats ?? {};
     const progression = this.profile?.progression ?? {};
+    const armory=getArmoryState(this.profile??{});
     const tutorialCompleted = Boolean(this.profile?.tutorialCompleted ?? this.profile?.tutorialComplete);
     const selectedMap = MAPS[this.mapId];
     const difficultyButtons = Object.entries(DIFFICULTIES).map(([key, [label, detail]], index) =>
@@ -284,8 +288,8 @@ export class UIManager {
     const daily = this._dailyChallenge();
     this._showScreen(`<main class="menu-screen menu-screen--v2" aria-labelledby="main-menu-title">
       <div class="menu-wrap">
-        <header class="menu-topbar"><div class="menu-wordmark" aria-label="Vector Null"><span class="brand-sign">V<span>//</span>N</span><span class="brand-title">Vector<span>//</span>Null<small>Командный центр</small></span></div><div class="menu-top-actions"><span class="system-status"><i></i><span>Локальный профиль</span></span><button class="icon-button" type="button" data-action="settings" aria-label="Настройки" title="Настройки">⚙</button><button class="icon-button" type="button" data-action="fullscreen" aria-label="Полноэкранный режим" title="Полный экран">⛶</button></div></header>
-        <section class="mission-banner"><div class="banner-copy"><span class="menu-kicker"><i></i> OVERDRIVE // Глава первая</span><h1 id="main-menu-title">За пределами<br><span>цикла.</span></h1><p>Четыре главы истории. Бесконечная арена, живые миры и собственный класс оператора.</p></div><div class="banner-art">${gateGraphic()}</div><div class="banner-caption"><b>OVERDRIVE</b><span>7 миров · 4 главы</span></div></section>
+        <header class="menu-topbar"><div class="menu-wordmark" aria-label="Vector Null"><span class="brand-sign">V<span>//</span>N</span><span class="brand-title">Vector<span>//</span>Null<small>Командный центр</small></span></div><div class="menu-top-actions"><span class="system-status"><i></i><span>Локальный профиль</span></span><button class="armory-menu-button" type="button" data-action="armory" aria-label="Арсенал и баланс игровых монет"><span aria-hidden="true">◈</span><b>${formatInteger(armory.coins)}</b><small>АРСЕНАЛ</small></button><button class="icon-button" type="button" data-action="settings" aria-label="Настройки" title="Настройки">⚙</button><button class="icon-button" type="button" data-action="fullscreen" aria-label="Полноэкранный режим" title="Полный экран">⛶</button></div></header>
+        <section class="mission-banner"><div class="banner-copy"><span class="menu-kicker"><i></i> ARMORY // Коллекция обликов</span><h1 id="main-menu-title">Арсенал.<br><span>Твой стиль.</span></h1><p>Зарабатывайте монеты в боевых сеансах, открывайте новые облики или выбирайте их прямо в магазине. Сюжет и классы сохранены.</p></div><div class="banner-art">${gateGraphic()}</div><div class="banner-caption"><b>ARMORY</b><span>Облики и монеты</span></div></section>
         <p class="desktop-input-notice">FPS рассчитан на клавиатуру и мышь. На сенсорном экране доступна мастерская трасс.</p>
         <div class="menu-columns"><section class="menu-config">
           <div class="menu-section-heading"><div><span class="section-index">01</span><h2>Выберите режим</h2></div><span>Свой способ исследовать комплекс</span></div>
@@ -299,6 +303,7 @@ export class UIManager {
           <div class="difficulty-options" role="group" aria-label="Сложность">${difficultyButtons}</div>
         </section><aside class="menu-sidebar" aria-label="Настройки сеанса и профиль">
           <section class="mission-summary"><span class="menu-kicker"><i></i> План сеанса</span><h2 data-mode-selection>${escapeHTML(MODE_LABEL(this.selectedMode))}</h2><p data-mode-description>${escapeHTML(MODES[this.selectedMode].description)}</p><dl class="session-details"><div><dt>Полигон</dt><dd data-map-selection>${escapeHTML(selectedMap.label)}</dd></div><div><dt>Сложность</dt><dd data-difficulty-selection>${escapeHTML(DIFFICULTIES[this.difficulty][0])}</dd></div><div data-scenario-row><dt>Вариант</dt><dd>Случайный</dd></div></dl><button class="launch-button" type="button" data-action="start" autofocus><span data-launch-text>Начать сеанс</span><b aria-hidden="true">→</b></button><p class="launch-note" data-mode-note>Режим, полигон и сложность применятся при запуске.</p></section>
+          <section class="armory-menu-card"><span class="menu-kicker"><i></i> КОЛЛЕКЦИЯ</span><h3>${armory.owned.length} / ${armory.items.length} обликов</h3><div class="armory-menu-progress"><i style="width:${armory.items.length?armory.owned.length/armory.items.length*100:0}%"></i></div><p>Кейс за ${armory.casePrice} монет, без повторов.</p><button class="profile-link" data-action="armory">Открыть арсенал <span>→</span></button></section>
           <section class="daily-card"><span class="daily-card__mark" aria-hidden="true">✳</span><div><span>Дневное задание · UTC</span><h3>${escapeHTML(daily.date)}</h3><p>${escapeHTML(daily.details)}</p></div><button type="button" data-action="mode" data-value="daily" aria-pressed="${this.selectedMode === 'daily'}" class="daily-button">Выбрать задание <span>→</span></button></section>
           <section class="profile-card profile-card--v2" aria-label="Профиль оператора"><div class="profile-card__header"><span>Профиль оператора</span><b>VN-${escapeHTML(String(this.profile?.id ?? '071').slice(-3).toUpperCase())}</b></div><div class="profile-summary"><div class="level-orbit"><span>${formatInteger(progression.level ?? this.profile?.level ?? 1)}</span><small>уровень</small></div><dl class="profile-metrics"><div><dt>Успешные сеансы</dt><dd>${formatInteger(stats.wins)}</dd></div><div><dt>Лучший счёт</dt><dd>${formatInteger(stats.bestScore)}</dd></div></dl></div>${this._selectedBadgeNames().length ? `<div class="profile-badges">${this._selectedBadgeNames().map(name => `<span>${escapeHTML(name)}</span>`).join('')}</div>` : ''}<button class="profile-link" type="button" data-action="progression">Прогресс и облик <span>→</span></button></section>
         </aside></div>
@@ -484,6 +489,8 @@ export class UIManager {
     const state = this.hudState;
     this._renderRiftHUD(state);
     this._renderOverdriveHUD(state);
+    const coins=this.root?.querySelector?.('[data-hud-panel="coins"]');
+    if(coins){coins.hidden=!Number.isFinite(state.coinPending);if(!coins.hidden)this._setText('coins','+'+formatInteger(state.coinPending));}
     const health = finite(state.health ?? state.vitals?.health, 100);
     const maxHealth = Math.max(1, finite(state.maxHealth ?? state.vitals?.maxHealth, 100));
     const armor = finite(state.armor ?? state.vitals?.armor, 0);
@@ -659,6 +666,7 @@ export class UIManager {
     if (mode === 'daily' && (stats.dailyDate ?? this.modeInfo?.dailyDate)) detail.push((stats.dailyDate ?? this.modeInfo.dailyDate) + ' UTC');
     if (stats.mapId ?? this.modeInfo?.mapId) detail.push(MAPS[stats.mapId ?? this.modeInfo.mapId]?.label ?? '');
     const extraMetrics = [];
+    if(Number.isFinite(stats.coinsAwarded))extraMetrics.push(metric('Монеты за сеанс','+'+formatInteger(stats.coinsAwarded)));
     if (mode === 'trial' && Number(stats.checkpointCount) > 0) extraMetrics.push(metric('Контрольные точки', `${formatInteger(stats.checkpointsCompleted)}/${formatInteger(stats.checkpointCount)}`));
     if (['survival','endless','boss-rush'].includes(mode) && Number.isFinite(Number(stats.wave))) extraMetrics.push(metric('Достигнута волна', formatInteger(stats.wave)));
     const storyChapter = mode === 'story' ? getCampaignChapter(stats.chapterId ?? this.modeInfo?.chapterId) : null;
@@ -671,7 +679,7 @@ export class UIManager {
       <div class="result-score"><span>${primaryLabel}</span><strong>${primaryValue}</strong><small>+${formatInteger(stats.xp ?? stats.xpEarned)} XP</small></div>
       <dl class="results-grid">${metric('Время прохождения', formatDuration(stats.duration ?? stats.time))}${metric('Ликвидации', formatInteger(stats.kills))}${metric('Точность', `${clamp(accuracy, 0, 100).toFixed(1)}%`)}${metric('Получено урона', formatInteger(stats.damageTaken))}${metric('Лучшая серия', `×${Math.max(1, finite(stats.bestCombo, 1)).toFixed(finite(stats.bestCombo, 1) % 1 ? 1 : 0)}`)}${metric('Лучший стиль', escapeHTML(stats.bestStyleRank ?? 'D'))}${metric('Очки стиля', formatInteger(stats.styleScore))}${metric('Overdrive', `${formatInteger(stats.overdriveActivations)} запусков / ${finite(stats.overdriveTime).toFixed(1)} с`)}${extraMetrics.join('')}</dl>
       <section class="result-upgrades"><h2>Модули сеанса</h2><div>${upgrades.length ? upgrades.map((upgrade) => `<span>${escapeHTML(upgrade.name ?? upgrade.title ?? upgrade)}</span>`).join('') : '<span class="is-muted">Модули не установлены</span>'}</div></section>
-      <div class="results-actions">${storyChapter && victory ? `<p class="story-result">${escapeHTML(storyChapter.dialogue.complete.speaker)}: ${escapeHTML(storyChapter.dialogue.complete.text)}</p>` : ''}${nextUnlocked ? `<button class="launch-button" type="button" data-action="campaign-chapter" data-value="${escapeHTML(nextChapter.id)}"><span>Следующая глава</span><b>→</b></button>` : ''}<button class="launch-button" type="button" data-action="restart" autofocus><span>Повторить режим</span><b aria-hidden="true">→</b></button><button class="profile-link" type="button" data-action="menu">В главное меню</button></div>
+      <div class="results-actions">${storyChapter && victory ? `<p class="story-result">${escapeHTML(storyChapter.dialogue.complete.speaker)}: ${escapeHTML(storyChapter.dialogue.complete.text)}</p>` : ''}${nextUnlocked ? `<button class="launch-button" type="button" data-action="campaign-chapter" data-value="${escapeHTML(nextChapter.id)}"><span>Следующая глава</span><b>→</b></button>` : ''}<button class="launch-button" type="button" data-action="restart" autofocus><span>Повторить режим</span><b aria-hidden="true">→</b></button><button class="profile-link" type="button" data-action="armory">Арсенал и монеты</button><button class="profile-link" type="button" data-action="menu">В главное меню</button></div>
     </section></main>`, 'results');
   }
 
@@ -907,6 +915,15 @@ export class UIManager {
     this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="classes-title"><article class="archive-panel story-panel"><header class="settings-header"><div><p class="eyebrow">OVERDRIVE // OPERATOR LAB</p><h1 id="classes-title">Классы оператора</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><div class="story-intro"><h2>Выберите характер игры.</h2><p>Классы действуют в сюжете и тренировке на RIFT-картах. Обычные рекорды, дневные задания и соревнования сохраняют прежние правила.</p><p>Клавиша способности: <kbd>${escapeHTML(humanKey(getPath(this.settings,'controls.bindings.classAbility','KeyV')))}</kbd>.</p></div><div class="operator-class-grid">${cards}</div><section class="progression-group"><h3>Дерево навыков · ${current.skillIds.length}/${points} очков</h3><p>Уровень оператора ${level}: первое очко на 2-м, второе на 4-м. Выбор можно изменить между сеансами.</p><div class="operator-skill-grid">${tree}</div></section></div><footer class="settings-footer"><span>Изменения сохраняются в локальном профиле</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'classes');
   }
 
+  showArmory() {
+    this._ensureInit();this._hideHud();this.returnView='main-menu';
+    this.armoryView ??= new ArmoryView({onAction:payload=>{this._emit('ui:armory-action',payload);},onBack:()=>this._returnFromSubview()});
+    const state=this.saveManager?.getArmoryState?.()??getArmoryState(this.profile??{});
+    this.armoryView.setState(state);
+    this._showScreen(this.armoryView.markup(),'armory');
+    this.armoryView.bind(this.screen);
+  }
+
   showLevelEditor() {
     this._ensureInit();this._hideHud();this.returnView='main-menu';
     this.levelEditor ??= new LevelEditor({onPlay:level=>this._emit('ui:workshop-play',{level}),onBack:()=>this._returnFromSubview()});
@@ -1010,6 +1027,7 @@ export class UIManager {
           ${this._rangeSetting('controls.mouseSensitivity', 'Чувствительность', 'Скорость поворота камеры.', value('controls.mouseSensitivity'), 0.1, 1, 0.01, 'decimal')}
           ${this._toggleSetting('controls.invertY', 'Инверсия оси Y', 'Меняет направление вертикального обзора.', value('controls.invertY'))}
           ${this._toggleSetting('controls.rawInput', 'Прямой ввод', 'Минимизирует обработку указателя браузером.', value('controls.rawInput'))}
+          ${this._toggleSetting('controls.autoReload','Автоперезарядка','Начинает перезарядку пустого магазина, если есть запас.',value('controls.autoReload'))}
           ${this._selectSetting('gameplay.aimMode', 'Прицеливание', 'Удерживать кнопку или переключать состояние.', value('gameplay.aimMode'), [['hold', 'Удержание'], ['toggle', 'Переключение']])}
           ${this._selectSetting('gameplay.crouchMode', 'Приседание', 'Удерживать кнопку или переключать состояние.', value('gameplay.crouchMode'), [['hold', 'Удержание'], ['toggle', 'Переключение']])}
         </section><section class="settings-group settings-group--bindings"><h3>Назначение клавиш</h3>${bindings.map(([key, label]) => this._bindingSetting(`controls.bindings.${key}`, label, value(`controls.bindings.${key}`))).join('')}</section></div>`;
@@ -1288,6 +1306,7 @@ export class UIManager {
     else if (action === 'mode') this._selectMode(trigger.dataset.value);
     else if (action === 'difficulty') this._selectDifficulty(trigger.dataset.value);
     else if (action === 'map') this._selectMap(trigger.dataset.value);
+    else if (action === 'armory') {if(this.activeView==='results')this._emit('ui:armory-open');else this.showArmory();}
     else if (action === 'campaign') this.showCampaign();
     else if (action === 'campaign-chapter') this.showStoryBriefing(trigger.dataset.value);
     else if (action === 'story-launch') {
@@ -1378,7 +1397,7 @@ export class UIManager {
       return;
     }
     if (event.key !== 'Escape' || this.bindingCapture) return;
-    if (['settings', 'statistics', 'achievements', 'controls', 'track', 'progression', 'model-gallery', 'campaign', 'story-briefing', 'classes', 'level-editor'].includes(this.activeView)) {
+    if (['settings', 'statistics', 'achievements', 'controls', 'track', 'progression', 'model-gallery', 'campaign', 'story-briefing', 'classes', 'level-editor', 'armory'].includes(this.activeView)) {
       event.preventDefault();
       event.stopPropagation();
       this._returnFromSubview();

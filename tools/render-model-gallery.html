@@ -1,6 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>VECTOR local actual model capture</title><style>html,body{margin:0;background:#08121f}</style><script type=module>
 import * as THREE from 'three';
 import { createWeaponModel } from '../src/combat/WeaponSystem.js';
+import { applyWeaponSkin } from '../src/visuals/weaponSkins.js';
 import { makeEnemyVisual, disposeEnemyVisual } from '../src/combat/enemyVisuals.js';
 import { WEAPON_CONFIGS } from '../src/configs/weaponConfigs.js';
 import { ENEMY_CONFIGS } from '../src/configs/enemyConfigs.js';
@@ -20,10 +21,11 @@ floor.material.transparent=true;floor.material.opacity=.62;
 const pedestal=new THREE.Mesh(new THREE.CylinderGeometry(1,1,0.12,12),new THREE.MeshStandardMaterial({color:0x14283a,roughness:.62,metalness:.34}));scene.add(pedestal);
 const rimBase=new THREE.Mesh(new THREE.TorusGeometry(.96,.012,5,48),new THREE.MeshBasicMaterial({color:0x5395ae}));rimBase.rotation.x=Math.PI/2;scene.add(rimBase);
 let previous;
-window.renderArt=(kind,id)=>{
+window.renderArt=(kind,id,skinId)=>{
  if(previous){scene.remove(previous.root);previous.dispose();}
  const enemy=kind==='enemy';
  const root=enemy?makeEnemyVisual(id,ENEMY_CONFIGS[id]).root:createWeaponModel(WEAPON_CONFIGS[id]);
+ if(!enemy&&skinId&&!applyWeaponSkin(root,skinId))throw new Error(`Unknown skin ${skinId}`);
  root.position.set(0,0,0);root.rotation.set(0,0,0);root.scale.setScalar(1);
  root.traverse(o=>{o.layers.set(0);if(o.isMesh){o.material.depthTest=true;o.material.depthWrite=o.material.transparent?false:true;}if(o.userData.armSide)o.visible=false;});
  if(enemy){root.userData.visualParts.shield&&(root.userData.visualParts.shield.visible=false);}
@@ -44,5 +46,9 @@ window.renderArt=(kind,id)=>{
  renderer.render(scene,cam);
  previous={root,dispose:()=>{if(enemy)disposeEnemyVisual(root);else{const geo=new Set();root.traverse(o=>{if(o.geometry)geo.add(o.geometry)});geo.forEach(g=>g.dispose());root.userData.materials.forEach(m=>m.dispose());}}};
  return renderer.domElement.toDataURL('image/webp',.91);
+};
+window.repaintArt=(skinId)=>{
+ if(!previous||!applyWeaponSkin(previous.root,skinId))throw new Error('No matching model/skin');
+ renderer.render(scene,cam);return renderer.domElement.toDataURL('image/png');
 };
 </script>

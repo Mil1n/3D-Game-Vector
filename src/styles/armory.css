@@ -1,0 +1,98 @@
+/* ARMORY: cool graphite storefront and sober collectible inventory. */
+.overlay-screen:has(.armory-panel){grid-template-rows:minmax(0,1fr)}
+.armory-panel{width:min(1220px,100%);min-width:0;max-width:100%;border-radius:16px;overflow:hidden;background:rgba(9,18,26,.98)}
+.armory-panel .armory-header{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:18px 24px}
+.armory-header>div:first-child{flex:1;min-width:0}
+.armory-header h1{font-size:clamp(1.7rem,3.8vw,3rem);line-height:1.04;margin:6px 0 0}
+.armory-wallet{display:flex;align-items:center;gap:10px;padding:8px 13px;border:1px solid #806838;border-radius:10px;background:linear-gradient(125deg,#332a19,#1c211f);min-width:138px}
+.armory-coin{width:37px;height:37px;display:grid;place-items:center;border:2px solid #edcd88;border-radius:50%;background:#694c25;color:#fff0c1;font:800 1rem monospace;box-shadow:inset 0 0 0 4px #9b783d}
+.armory-wallet strong{font:800 clamp(1.15rem,2.2vw,1.8rem)/1.1 inherit;color:#f6dfa3;display:block}
+.armory-wallet small{font-size:.64rem;letter-spacing:.07em;color:#e3c587;font-weight:600;white-space:nowrap;display:block}
+.armory-content{display:grid;align-content:start;gap:12px;padding:18px 24px;min-width:0}
+.armory-intro{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:16px;padding:15px 19px;background:radial-gradient(ellipse at 86% 30%,#223c46 0,#172d3a 33%,#10202c 79%);border:1px solid #3c606c;border-radius:12px}
+.armory-intro h2{color:#e7f9ff;font-size:clamp(1.32rem,3vw,2rem);line-height:1.1;margin:7px 0}
+.armory-intro p,.armory-case-copy p,.armory-reveal p,.armory-odds p{color:#a7bdc9;font-size:.81rem;line-height:1.5;margin:0}
+.armory-stats{display:grid;align-content:center;gap:5px;border-left:1px solid #43616c;padding-left:16px}
+.armory-stats span{display:flex;justify-content:space-between;gap:8px;color:#a8c1cf;font-size:.76rem}
+.armory-stats b{color:#e1f4f8;font-variant-numeric:tabular-nums}
+.armory-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.armory-tab{display:grid;gap:3px;text-align:left;background:#132530;border:1px solid #3a5666;color:#e2f0f3;border-radius:8px;padding:10px 12px;min-width:0;cursor:pointer}
+.armory-tab[aria-pressed=true]{background:#19434b;border-color:#76dfd8;box-shadow:inset 0 0 0 1px #76dfd8}
+.armory-tab b{font-size:.93rem}.armory-tab small{font-size:.68rem;color:#a8c0ca}
+.armory-scope{display:grid;grid-template-columns:minmax(160px,1fr) minmax(140px,1fr) minmax(150px,1fr);align-items:center;gap:12px;border:1px solid #344d5c;background:#0d202b;border-radius:8px;padding:10px 12px}
+.armory-scope label{display:grid;gap:5px;color:#afc5ce;font-size:.72rem;font-weight:600}
+.armory-scope select{width:100%;font:600 .85rem inherit;color:#d9edf0;background:#0b1720;padding:7px 9px;border:1px solid #47717e;border-radius:5px}
+.armory-scope div{display:grid;gap:3px;min-width:0}.armory-scope small{font-size:.68rem;color:#a6bbc7;line-height:1.4}.armory-scope strong{color:#dafff6;font-size:.86rem}
+.armory-message{margin:0;color:#91f0dc;font-size:.81rem;min-height:1.2em}
+.armory-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.armory-card{border:1px solid #385464;border-top:2px solid var(--rarity-color);background:#10222e;border-radius:10px;overflow:hidden;min-width:0;display:grid;grid-template-rows:auto 1fr}
+.armory-preview{position:relative;aspect-ratio:16/9;display:grid;place-items:center;background:radial-gradient(ellipse at 45% 45%,color-mix(in srgb,var(--finish-color) 20%,#112433),#0b151e 76%);overflow:hidden}
+.armory-preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;display:block}
+.armory-preview img[hidden]{display:none}
+.armory-preview-label{position:absolute;bottom:6px;left:8px;color:#afc4ce;font:600 .57rem monospace;letter-spacing:.08em;background:#09121cbb;padding:3px 5px;border-radius:3px;z-index:2}
+.armory-swatch{display:flex;gap:3px;width:62%;height:28%;transform:rotate(-12deg);box-shadow:0 12px 30px #0007;border-radius:8px;overflow:hidden;border:1px solid #9aafba}
+.armory-swatch i{width:33%;background:repeating-linear-gradient(45deg,transparent 0 8px,#ffffff13 8px 9px),linear-gradient(140deg,var(--finish-color),#182c3a)}.armory-swatch i:nth-child(2){background:linear-gradient(140deg,var(--finish-accent),var(--finish-color))}.armory-swatch i:last-child{background:linear-gradient(140deg,#172e3c,var(--finish-accent))}
+.armory-card-body{display:grid;gap:5px;padding:11px 12px;align-content:start;grid-template-rows:auto auto 1fr auto}
+.armory-card-meta{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:.68rem}
+.armory-card-meta span,.armory-odds-grid span{color:var(--rarity-color);font-weight:600}
+.armory-card-meta i,.armory-odds-grid i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--rarity-color);margin-right:5px}
+.armory-card-meta small{color:#7896a7;font-size:.58rem;letter-spacing:.045em}
+.armory-card h3{margin:0;color:#f3faff;font-size:1.12rem;overflow-wrap:anywhere}
+.armory-card p{margin:0;color:#9eb6c4;font-size:.75rem;line-height:1.4;min-height:2em}
+.armory-card-button,.armory-open,.armory-reveal button{width:100%;display:block;cursor:pointer;color:#e2f4f6;font-weight:700;font-size:.8rem;background:#1a3b48;border:1px solid #4d7889;padding:9px 10px;border-radius:6px;margin-top:5px}
+.armory-card-button.armory-buy:not(:disabled),.armory-open:not(:disabled){background:#285b57;border-color:#68cfc0;color:#d5fff3}
+.armory-card-button.armory-equipped{background:#102e2e;border-color:#3a7770;color:#94e7d4}
+.armory-panel button:disabled{opacity:.55;cursor:not-allowed}
+.armory-panel button:focus-visible,.armory-panel select:focus-visible{outline:2px solid #a6fff0;outline-offset:2px}
+.armory-case{display:grid;grid-template-columns:minmax(160px,1fr) minmax(0,1.45fr);gap:20px;align-items:center;border:1px solid #4a6372;border-radius:12px;background:linear-gradient(125deg,#172b3b,#10242e);padding:16px}
+.armory-case-art{aspect-ratio:16/9;display:grid;place-content:center;gap:12px;isolation:isolate;text-align:center;border-radius:9px;background:linear-gradient(90deg,transparent 49%,#75b2c220 50%,transparent 51%),linear-gradient(0deg,transparent 49%,#75b2c220 50%,transparent 51%),radial-gradient(ellipse,#31505c,#0d1b25 72%);background-size:35px 35px,35px 35px,auto}
+.armory-case-art small{font:600 .66rem monospace;letter-spacing:.09em;color:#a7d6d4}
+.armory-crate{width:clamp(130px,17vw,235px);height:clamp(75px,9vw,140px);position:relative;display:grid;place-items:center;background:linear-gradient(125deg,#2c4b56,#203642);border:2px solid #769aa6;border-radius:10px;box-shadow:10px 15px 0 #0b151d,0 20px 36px #0009;transform:rotate(-5deg)}
+.armory-crate::before,.armory-crate::after{content:'';position:absolute;top:0;bottom:0;width:12%;background:#13232f;border-right:1px solid #688b96;border-left:1px solid #688b96}
+.armory-crate::before{left:10%}.armory-crate::after{right:10%}
+.armory-crate b{font:800 clamp(1.3rem,3vw,2.4rem) monospace;color:#c7f7f1;border:1px solid #608793;padding:5px 8px;border-radius:4px;box-shadow:inset 0 0 15px #101f2a}
+.armory-crate i{position:absolute;top:-7px;left:30%;right:30%;height:7px;background:#526d78;border:1px solid #769aa6;border-bottom:none;border-radius:5px 5px 0 0}
+.armory-crate span{position:absolute;width:18px;height:5px;bottom:8px;left:calc(50% - 9px);background:#79edcc;border-radius:2px}
+.armory-case-copy h2{font-size:clamp(1.4rem,3.5vw,2rem);margin:7px 0;color:#ebfafb;line-height:1.15}
+.armory-case-copy small{display:block;color:#a7bdc9;font-size:.7rem;line-height:1.4;margin-top:8px}
+.armory-open{max-width:400px;margin-top:12px;padding:12px}
+.armory-reveal{display:grid;grid-template-columns:minmax(130px,1fr) minmax(0,1.5fr);gap:12px;align-items:center;border:1px solid #6db7ae;background:#173236;padding:12px;border-radius:10px}
+.armory-reveal h3{margin:5px 0;color:#dcfff5;font-size:1.3rem}
+.armory-reveal button{width:auto}
+.armory-odds{background:#0d202b;border:1px solid #344f5e;border-radius:10px;padding:13px}
+.armory-odds header{display:flex;justify-content:space-between;gap:9px;align-items:center;margin-bottom:10px}
+.armory-odds h3{margin:0 0 5px;font-size:1rem;color:#e9f4f7}
+.armory-odds header>span{font:600 .66rem monospace;color:#91b7c4;white-space:nowrap}
+.armory-odds-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.armory-odds-grid>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px;background:#132b38;border-radius:6px;border:1px solid #365160;padding:8px;font-size:.75rem}
+.armory-odds-grid span{overflow-wrap:anywhere}.armory-odds-grid b{color:#e3f7f8;font-variant-numeric:tabular-nums}.armory-odds-grid small{grid-column:1/-1;color:#86a8b7;font-size:.65rem}
+.armory-empty{color:#b4cad3}
+@media(min-width:1450px){.armory-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:850px){.armory-grid,.armory-odds-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.armory-scope{grid-template-columns:repeat(2,minmax(0,1fr))}.armory-scope>small{grid-column:1/-1}}
+@media(max-width:600px){
+ .overlay-screen:has(.armory-panel){padding:8px}
+ .armory-panel .armory-header{padding:10px 8px;gap:5px}.armory-header .eyebrow{font-size:.64rem}.armory-header h1{font-size:1.35rem}
+ .armory-wallet{min-width:0;padding:5px 6px;gap:5px}.armory-coin{width:26px;height:26px;font-size:.7rem;box-shadow:inset 0 0 0 2px #9b783d}.armory-wallet strong{font-size:1rem}.armory-wallet small{font-size:.51rem;letter-spacing:0}.armory-header .close-button{min-width:32px;width:32px;height:32px;padding:0}
+ .armory-content{padding:9px;gap:8px}.armory-intro{grid-template-columns:minmax(0,1fr);padding:10px;gap:9px}.armory-stats{border-left:0;border-top:1px solid #365665;padding:8px 0 0;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.armory-stats span{display:grid;gap:2px}
+ .armory-tab{padding:8px 6px}.armory-tab b{font-size:.79rem}.armory-tab small{font-size:.62rem}.armory-scope{padding:8px;gap:6px}.armory-scope select{font-size:16px;padding:5px}
+ .armory-grid{gap:7px}.armory-card-body{padding:8px;gap:5px}.armory-card h3{font-size:.92rem}.armory-card p{font-size:.69rem}.armory-card-meta small{font-size:.48rem}.armory-card-meta{font-size:.59rem}.armory-card-button{font-size:.69rem;padding:8px 4px}
+ .armory-case{grid-template-columns:1fr;padding:9px;gap:10px}.armory-case-art{aspect-ratio:2.4}.armory-case-copy h2{font-size:1.25rem}.armory-reveal{grid-template-columns:1fr}.armory-odds{padding:9px}.armory-odds-grid{grid-template-columns:1fr}.armory-footer>span{display:none}
+}
+.armory-wallet strong{font-family:inherit;font-weight:800;font-size:clamp(1.15rem,2.2vw,1.8rem);line-height:1.1}
+.armory-scope select{font-family:inherit;font-weight:600;font-size:.85rem}
+@media(max-width:600px){.armory-wallet strong{font-size:1rem}.armory-scope select{font-size:16px}}
+.armory-message:empty{display:none}
+@media(min-width:851px) and (max-height:850px){
+ .armory-panel .armory-header{padding:10px 20px}
+ .armory-header h1{font-size:clamp(1.7rem,2.7vw,2.55rem);margin:5px 0 0}
+ .armory-content{padding:13px 20px;gap:8px}
+ .armory-intro{padding:10px 14px;gap:12px}
+ .armory-intro h2{font-size:1.55rem;margin:4px 0}
+ .armory-intro p{font-size:.77rem;line-height:1.4}
+ .armory-tab{padding:7px 10px}
+ .armory-scope{padding:7px 11px}
+ .armory-grid{gap:9px}
+ .armory-preview{aspect-ratio:1.9}
+ .armory-card-body{padding:8px 10px}
+ .armory-case{padding:10px;gap:13px}
+}

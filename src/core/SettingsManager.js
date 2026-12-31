@@ -39,6 +39,7 @@ const defaults = {
     mouseSensitivity: 0.55,
     invertY: false,
     rawInput: true,
+    autoReload: true,
     bindings: Object.fromEntries(Object.entries(DEFAULT_BINDINGS).map(([key, value]) => [key, value[0]])),
   },
   gameplay: {
@@ -133,6 +134,7 @@ export function validateSettings(source = {}) {
       mouseSensitivity: clamp(source.controls?.mouseSensitivity, 0.1, 4, d.controls.mouseSensitivity),
       invertY: bool(source.controls?.invertY, d.controls.invertY),
       rawInput: bool(source.controls?.rawInput, d.controls.rawInput),
+      autoReload: bool(source.controls?.autoReload,d.controls.autoReload),
       bindings: validBindings(source.controls?.bindings),
     },
     gameplay: {

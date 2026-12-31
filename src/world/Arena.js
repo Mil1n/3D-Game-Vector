@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { DEFAULT_MAP_ID, MAP_CONFIGS, resolveMapConfig } from '../configs/mapConfigs.js';
 import { ArenaScenery } from './ArenaScenery.js';
+import { makeRingArt } from '../visuals/ringArt.js';
 
 export const ARENA_COLLISION_GROUP = 2;
 
@@ -360,7 +361,11 @@ export class Arena {
           userData: { arenaSurface: true, ring: ringIndex },
         });
       }
-      this._addInstancedBoxes(`RING_ROUTE_${ringIndex}`, transforms, ring.material);
+      const proxy=this._addInstancedBoxes(`RING_ROUTE_${ringIndex}`, transforms, ring.material);
+      proxy.visible=false;
+      const surface=makeRingArt(ring,ring.material);
+      surface.name=`RING_SURFACE_${ringIndex}`;
+      this.root.add(surface);
 
       const routeLine = new THREE.Mesh(
         new THREE.TorusGeometry(ring.radius, 0.075, 5, ring.segments * 4),
@@ -379,13 +384,19 @@ export class Arena {
       for (let index = 0; index < connection.count; index += 1) {
         const angle = (index + (connection.angleOffset ?? 0)) / connection.count * TAU;
         const slope = -Math.atan2(connection.rise, connection.length);
+        // Keep the legacy Null Grid's existing launch-pad landing surface.
+        // On the steeper Sky Foundry, align the walking face rather than
+        // collider center to the adjacent ring height to remove its lip.
+        const alignDeck=this.mapId==='sky-foundry';
+        const radius=connection.radius+(alignDeck?Math.sin(-slope)*connection.depth/2:0);
+        const y=connection.y-(alignDeck?Math.cos(slope)*connection.depth/2:0);
         transforms.push({
           name: `${connection.id}-${index}`,
           size: new THREE.Vector3(connection.width, connection.depth, Math.hypot(connection.length, connection.rise)),
           position: new THREE.Vector3(
-            Math.cos(angle) * connection.radius,
-            connection.y,
-            Math.sin(angle) * connection.radius,
+            Math.cos(angle) * radius,
+            y,
+            Math.sin(angle) * radius,
           ),
           rotation: new THREE.Euler(slope, Math.PI / 2 - angle, 0, 'YXZ'),
           userData: { arenaSurface: true, ramp: true },
@@ -670,7 +681,7 @@ export class Arena {
       const mesh = new THREE.Mesh(this.geometries.box, this.materials.bridge);
       mesh.name = `SHIFT_BRIDGE_${index}`;
       mesh.scale.fromArray(entry.size);
-      mesh.rotation.y = entry.rotationY ?? Math.PI / 2 - angle;
+      mesh.rotation.set(entry.rotationX ?? 0, entry.rotationY ?? Math.PI / 2 - angle, 0, 'YXZ');
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.root.add(mesh);
@@ -1021,18 +1032,26 @@ export class Arena {
     const nextState = record.states[record.state ? 0 : 1];
     const currentState = record.states[record.state];
     const size = nextState.scale;
+    // Phase bridges can be inclined. A player near the higher or lower end
+    // is not near the slab's center height; test the actual oriented volume
+    // instead of treating it as a horizontal cylinder.
+    if(record.kind==='bridge'){
+      const nearDeck=(state,riding=false)=>{
+        const local=player.clone().sub(state.position).applyQuaternion(state.quaternion.clone().invert());
+        const half=state.scale.clone().multiplyScalar(.5);
+        // Extra clearance for the full capsule, including its rotated
+        // projection along the bridge's incline.
+        return Math.abs(local.x)<half.x+.7&&Math.abs(local.z)<half.z+.85&&
+          local.y>-half.y-1.1&&local.y<half.y+(riding?1.75:1.1);
+      };
+      if(nearDeck(nextState))return true;
+      return nextState.position.y<-2&&nearDeck(currentState,true);
+    }
     const targetHorizontal = horizontalDistanceSquared(nextState.position, player);
     const targetRadius = Math.max(size.x, size.z) * 0.58 + 0.65;
     const targetVertical = Math.abs(nextState.position.y - player.y) < size.y * 0.5 + 1.1;
     if (targetHorizontal < targetRadius * targetRadius && targetVertical) return true;
 
-    // Never retract a bridge from directly beneath the capsule.
-    if (record.kind === 'bridge' && nextState.position.y < -2) {
-      const currentRadius = Math.max(currentState.scale.x, currentState.scale.z) * 0.55;
-      if (horizontalDistanceSquared(currentState.position, player) < currentRadius * currentRadius
-        && player.y > currentState.position.y
-        && player.y < currentState.position.y + 2.2) return true;
-    }
     return false;
   }
 

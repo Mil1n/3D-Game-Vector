@@ -1090,3 +1090,10 @@ textarea:focus-visible {outline:2px solid var(--cyan);outline-offset:3px}
 .operator-class-card .class-card-select{padding-top:6px}
 .story-panel{height:min(940px,100%)}
 .story-panel .archive-content{padding:clamp(16px,2.1vw,28px)}
+.coin-pending[hidden]{display:none!important}.hud-score .coin-pending{border-bottom:1px solid #d5aa634c;color:#ffe7a4}.hud-score .coin-pending strong{color:#ffdc84;font-size:clamp(12px,1.8vw,22px)}
+.armory-menu-button{display:flex;align-items:center;gap:6px;border:1px solid #b68b47;border-radius:8px;padding:7px 10px;background:linear-gradient(125deg,#41351f,#232823);color:#ffe7ad;min-height:38px;cursor:pointer}
+.armory-menu-button:hover{border-color:#ffe7a9;background:#463b28}.armory-menu-button span{color:#ffd17c}.armory-menu-button b{font-size:.9rem}.armory-menu-button small{font-size:9px;letter-spacing:.07em;color:#e5c28a}
+.armory-menu-card{padding:13px;border:1px solid #947644;background:linear-gradient(135deg,#2c2d2b,#1a2631);border-radius:11px}
+.armory-menu-card h3{margin:8px 0;color:#ffe2a1;font-size:1rem}.armory-menu-card p{color:#aeccd8;font-size:.75rem;margin:10px 0}
+.armory-menu-progress{height:5px;border-radius:5px;background:#0d1822;overflow:hidden}.armory-menu-progress i{height:100%;display:block;background:linear-gradient(90deg,#d9ac5d,#f9e4ac)}
+@media(max-width:600px){.armory-menu-button small{display:none}.armory-menu-button{padding:6px 8px;min-width:49px;justify-content:center}}

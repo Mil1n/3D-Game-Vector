@@ -1,3 +1,4 @@
+import { applyWeaponSkin } from '../visuals/weaponSkins.js';
 import * as THREE from 'three';
 import { sculptedBox, profileShell, curledGlove, tintGeometry, segmentedSleeve, VIEWMODEL_LAYER } from '../visuals/modelArt.js';
 import { isEliteEnemy } from '../configs/enemyConfigs.js';
@@ -479,6 +480,7 @@ export class WeaponSystem {
     this.cooldownKind = null;
     this.reloadRemaining = 0;
     this.reloadDuration = 0;
+    this.autoReloadEnabled = true;
     this.recoilKick = 0;
     this.modelKick = 0;
     this.modelSideKick = 0;
@@ -524,6 +526,15 @@ export class WeaponSystem {
     }
     this.currentModel.visible = this.enabled;
     this.subscribeViewmodelMotion();
+  }
+
+  // Cosmetics are per model and never alter mechanical state or operator gloves.
+  setWeaponSkin(weaponId, skinId = 'default') {
+    return applyWeaponSkin(this.models.get(weaponId), skinId);
+  }
+
+  getWeaponSkin(weaponId) {
+    return this.models.get(weaponId)?.userData.skinId ?? 'default';
   }
 
   // Cosmetic-only operator finish; weapon materials and simulation stay unchanged.
@@ -598,6 +609,7 @@ export class WeaponSystem {
       this.restoreModelParts(this.currentModel);
     }
     this.currentModel.visible = this.enabled;
+    if (this.enabled && !wasEnabled && this.maybeAutoReload()) this.emitState();
     return this.enabled;
   }
 
@@ -932,6 +944,8 @@ export class WeaponSystem {
       if (this.reloadRemaining <= 0) this.finishReload();
     } else if (input.wasPressed?.('reload')) {
       this.startReload();
+    } else if (this.maybeAutoReload()) {
+      this.emitState();
     }
 
     const aiming = Boolean(input.isDown?.('aim'));
@@ -1152,6 +1166,7 @@ export class WeaponSystem {
     }
     this.audio?.playUI?.('switch');
     this.eventBus?.emit?.('weapon:changed', this.getState());
+    this.maybeAutoReload();
     this.emitState();
     return true;
   }
@@ -1160,8 +1175,12 @@ export class WeaponSystem {
     if (this.disposed) return false;
     const config = this.currentConfig;
     const ammo = this.currentAmmo;
-    if (this.cooldown > 0) return false;
+    if (this.cooldown > 0 || this.reloadRemaining > 0) return false;
     if (ammo.magazine <= 0) {
+      if (this.maybeAutoReload()) {
+        this.emitState();
+        return false;
+      }
       this.cooldown = 0.2;
       this.cooldownKind = 'empty';
       this.audio?.playWeapon?.('empty', { pitch: 0.95 + this.randomUnit() * 0.08 });
@@ -1287,6 +1306,7 @@ export class WeaponSystem {
       point: lastPoint?.clone?.(),
     });
     this.eventBus?.emit?.('weapon:fired', this.getState());
+    this.maybeAutoReload();
     this.emitState();
     return true;
   }
@@ -1466,14 +1486,30 @@ export class WeaponSystem {
     return { damage: appliedDamage, killed: Boolean(outcome?.killed) };
   }
 
-  startReload() {
+  setAutoReloadEnabled(enabled = true) {
+    this.autoReloadEnabled = Boolean(enabled);
+    return this.autoReloadEnabled;
+  }
+
+  // Empty slots reload as part of the ordinary fixed-step gameplay loop,
+  // never using timers that survive pause, switch, or reset. Manual reload
+  // is independent of the preference and uses the same ammunition transfer.
+  maybeAutoReload() {
+    if (this.disposed || !this.enabled || !this.autoReloadEnabled || this.reloadRemaining > 0) return false;
+    const ammo = this.currentAmmo;
+    if (ammo.magazine !== 0 || ammo.reserve <= 0) return false;
+    return this.startReload({ automatic: true });
+  }
+
+  startReload({ automatic = false } = {}) {
+    if (this.disposed) return false;
     const config = this.currentConfig;
     const ammo = this.currentAmmo;
     if (this.reloadRemaining > 0 || ammo.magazine >= config.magazine || ammo.reserve <= 0) return false;
     this.reloadDuration = this.getReloadDuration(config);
     this.reloadRemaining = this.reloadDuration;
     this.audio?.playWeapon?.('reload', { duration: this.reloadRemaining, variant: config.id });
-    this.eventBus?.emit?.('weapon:reload-start', { weapon: config.id, duration: this.reloadRemaining });
+    this.eventBus?.emit?.('weapon:reload-start', { weapon: config.id, duration: this.reloadRemaining, automatic });
     return true;
   }
 
@@ -1514,6 +1550,7 @@ export class WeaponSystem {
       reserve: ammo.reserve,
       magazine: config.magazine,
       reload: this.reloadRemaining > 0,
+      autoReloadEnabled: this.autoReloadEnabled,
       reloadProgress: this.reloadRemaining > 0
         ? 1 - this.reloadRemaining / Math.max(0.001, this.reloadDuration || this.getReloadDuration(config))
         : 0,

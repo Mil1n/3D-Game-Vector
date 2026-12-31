@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OBB } from 'three/addons/math/OBB.js';
 import { makeEnvironmentProbe, makeSurfaceDetail } from '../visuals/environmentArt.js';
 
 // The scenery layer is deliberately cosmetic: no physics objects, no nav data,
@@ -232,6 +233,48 @@ function radialFrame(radius, y, angle, tangent = true) {
   return { position: [Math.cos(angle) * radius, y, Math.sin(angle) * radius], angle: -angle - (tangent ? Math.PI/2 : 0) };
 }
 
+// Actual render transforms are reused for the cosmetic ramp clearance test;
+// this remains correct when physical connections are re-authored. The box
+// padding includes the maximum decorative depth, not gameplay clearance.
+function boxOBB(position,size,rotation,padding=0) {
+  const basis=new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(rotation));
+  return new OBB(position.clone(),size.clone().multiplyScalar(.5).addScalar(padding),basis);
+}
+
+export function rampDecorationClearance(root,config) {
+  const obbs=[], matrix=new THREE.Matrix4();
+  const add=(position,size,rotation)=>obbs.push(boxOBB(position,size,rotation,.06));
+  for(const connection of config.connections??[]){
+    const mesh=root.getObjectByName(connection.id.toUpperCase()+'_ROUTES');
+    if(mesh?.isInstancedMesh){
+      for(let i=0;i<mesh.count;i++){
+        const pos=new THREE.Vector3(),size=new THREE.Vector3(),rot=new THREE.Quaternion();
+        mesh.getMatrixAt(i,matrix);matrix.decompose(pos,rot,size);add(pos,size,rot);
+      }
+    }else{
+      // Supports isolated previews/test fixtures without an Arena instance.
+      for(let i=0;i<connection.count;i++){
+        const angle=(i+(connection.angleOffset??0))/connection.count*TAU;
+        const slope=-Math.atan2(connection.rise,connection.length);
+        const radial=connection.radius+Math.sin(-slope)*connection.depth/2;
+        const pos=new THREE.Vector3(Math.cos(angle)*radial,connection.y-Math.cos(slope)*connection.depth/2,Math.sin(angle)*radial);
+        add(pos,new THREE.Vector3(connection.width,connection.depth,Math.hypot(connection.length,connection.rise)),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(slope,Math.PI/2-angle,0,'YXZ')));
+      }
+    }
+  }
+  for(const box of config.geometryBoxes??[]){
+    if(!box.surface||!box.rotation||(!box.rotation[0]&&!box.rotation[2]))continue;
+    const mesh=root.getObjectByName(box.name);
+    if(mesh?.isMesh)add(mesh.position,mesh.scale,mesh.quaternion);
+    else add(new THREE.Vector3(...box.position),new THREE.Vector3(...box.size),new THREE.Quaternion().setFromEuler(new THREE.Euler(...box.rotation)));
+  }
+  return (position,size,angle)=>{
+    const candidate=boxOBB(new THREE.Vector3(...position),new THREE.Vector3(...size),new THREE.Quaternion().setFromEuler(new THREE.Euler(0,angle,0)),.04);
+    return !obbs.some(ramp=>ramp.intersectsOBB(candidate,1e-6));
+  };
+}
+
 export class ArenaScenery {
   constructor(root, config, arenaMaterials, { quality = 'medium', reducedMotion = false } = {}) {
     this.config = config;
@@ -273,7 +316,7 @@ export class ArenaScenery {
     }
     this._routes();
     this._walls();
-    this._architecture();
+    this._architecture(rampDecorationClearance(root,config));
     if(theme.variant>=3) { this._riftDeckMarks(); this._riftSkyline(); this._interiorDetails(); } else this._skyline();
     if (!this.config.workshop) this._spireDetails();
     this._assemble();
@@ -514,7 +557,7 @@ export class ArenaScenery {
           this._onFrame('detail','light',frame,[sign*(ring.width/2+SURFACE_LIFT+0.009),-0.30,0],[0.008,0.045,segmentLength*0.68]);
           this._onFrame('detail','light',frame,[sign*(ring.width*0.38),SURFACE_LIFT+0.005,segmentLength*0.28],[0.28,0.008,0.33]);
         }
-        this._onFrame('detail','dark',frame,[0,SURFACE_LIFT,segmentLength*0.40],[ring.width*0.64,0.009,0.035]);
+        this._onFrame('detail','dark',frame,[0,SURFACE_LIFT+0.006,segmentLength*0.40],[ring.width*0.64,0.009,0.035]);
         if ((i+ri)%3===0) this._onFrame('high','stripe',frame,[ring.width*0.22,SURFACE_LIFT,0],[0.085,0.009,segmentLength*0.60]);
       }
     }
@@ -532,7 +575,7 @@ export class ArenaScenery {
     }
   }
 
-  _architecture() {
+  _architecture(clearance) {
     const { sectors,geometryBoxes } = this.config;
     // Pylon faces get flush bands, not wider collision shapes.
     for (let sector=0;sector<sectors.count;sector++) {
@@ -541,6 +584,7 @@ export class ArenaScenery {
         const angle=center+(band.angleOffset??(((index+sector)%2)?0.08:-0.08));
         const frame=radialFrame(band.radius,band.y,angle,false);
         const [w,h,d]=band.size;
+        if(!clearance(frame.position,band.size,frame.angle))continue;
         for (const sign of [-1,1]) {
           this._onFrame('detail','light',frame,[0,h*0.29,sign*(d/2+SURFACE_LIFT)],[w*0.86,0.18,0.009]);
           this._onFrame('base','dark',frame,[0,-h*0.04,sign*(d/2+SURFACE_LIFT)],[w*0.67,h*0.45,0.009]);
@@ -553,6 +597,7 @@ export class ArenaScenery {
       for (const band of sectors.coverBands) {
         const angle=center+(band.angleOffset??0), [w,h,d]=band.size;
         const frame=radialFrame(band.radius,band.y,angle,true);
+        if(!clearance(frame.position,band.size,frame.angle))continue;
         for (const sign of [-1,1]) {
           const face=sign*(d/2+SURFACE_LIFT);
           this._onFrame('base','dark',frame,[0,-h*0.06,face],[w*0.83,h*0.66,0.009]);
@@ -564,7 +609,8 @@ export class ArenaScenery {
       }
     }
     for (const box of geometryBoxes) {
-      if (box.role==='boundary' || box.role==='surface' || box.rotation || box.rotationY) continue;
+      if (box.role==='boundary' || box.role==='surface' || box.role==='ceiling' || box.surface || box.rotation || box.rotationY) continue;
+      if(!clearance(box.position,box.size,0))continue;
       if(this.theme.variant>=3 && (box.size[1]<1.4 || Math.max(box.size[0],box.size[2])<1.2))continue;
       const [x,y,z]=box.size;
       const base = { position:box.position,angle:0 };
