@@ -16,7 +16,8 @@ test('EVOLUTION landmarks are distinct, bounded outside all playable foundations
     const [w,,d]=config.foundation.size;
     for(const {min,max} of s.landmarkBounds)assert.ok(min[0]>w/2+1.5||max[0]<-w/2-1.5||min[2]>d/2+1.5||max[2]<-d/2-1.5);
     let count=0;s.root.traverse(o=>{if(o.isMesh){count++;assert.equal(o.castShadow,false);assert.equal(o.userData.visualOnly,true);}});
-    assert.ok(count<=24,`${id} draw-call limit: ${count}`);
+    assert.ok(s.districtArchitecture?.mesh.userData.visualOnly);
+    assert.ok(count<=25,`${id} draw-call limit: ${count}`);
     const mesh=s.ambientTransit.mesh,a=mesh.instanceMatrix.array.slice();
     s.update(5);assert.notDeepEqual(mesh.instanceMatrix.array,a);
     s.applySettings({reducedMotion:true});const frozen=mesh.instanceMatrix.array.slice();

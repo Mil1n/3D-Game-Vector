@@ -25,7 +25,7 @@ test('RIFTWORLDS palettes, textures and atmosphere are distinct, bounded and det
       const hits=[];o.raycast(new THREE.Raycaster(),hits);assert.deepEqual(hits,[]);
       if(o.isInstancedMesh){assert.ok(Number.isFinite(o.boundingSphere.radius));instances.push(o.count);}
     });
-    assert.ok(calls<=24,`${id} calls ${calls}`);
+    assert.ok(calls<=24+(s.districtArchitecture?1:0),`${id} calls ${calls}`);
     assert.ok(instances.reduce((a,b)=>a+b,0)<3500,`${id} too many decorative instances`);
     s.update(5);assert.equal(s.sky.material.uniforms.atmosphereTime.value,5);
     s.applySettings({reducedMotion:true});s.update(20);assert.equal(s.sky.material.uniforms.atmosphereTime.value,0);

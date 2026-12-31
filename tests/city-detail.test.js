@@ -53,3 +53,13 @@ test('city density supplies seven different physical district fixtures in 52 com
   assert.equal(groups.size,city.density.groups);
   assert.equal(new Set(groups.values()).size,7);
 });
+
+test('49 new city neighborhoods contain large physical architecture, not additional small crates',()=>{
+  const {city}=resolveMapConfig('night-city');
+  const props=city.props.filter(p=>p.id.startsWith('district_')),groups=new Map();
+  for(const p of props){if(!groups.has(p.id))groups.set(p.id,[]);groups.get(p.id).push(p);}
+  assert.deepEqual(city.districts,{groups:49,components:451});
+  assert.equal(groups.size,49);assert.equal(props.length,451);
+  assert.equal(new Set(props.map(p=>p.kind)).size,5);
+  for(const pieces of groups.values())assert.ok(pieces.some(p=>p.position[1]+p.size[1]/2>=4.5));
+});

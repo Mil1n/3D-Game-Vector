@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as CANNON from 'cannon-es';
+import * as THREE from 'three';
 import {Arena} from '../src/world/Arena.js';
 import {MAP_ORDER} from '../src/configs/mapConfigs.js';
 
@@ -15,7 +16,7 @@ test('seven old maps have bounded, visible detail in pre-existing batches with d
     assert.equal(stats.added,stats.floor+stats.facade+stats.cover);
     let calls=0,instances=0;
     s.root.traverse(m=>{if(m.isMesh){calls++;instances+=m.isInstancedMesh?m.count:1;}});
-    assert.ok(calls<=24&&instances<=3000,id+' cap');
+    assert.ok(calls<=25&&instances<=3000,id+' cap');
     assert.equal(s.worldDetailFinish.bindings.length,2);
     assert.ok(arena.materials.cover.map.name.startsWith('WORLD_DETAIL_COVER'));
     assert.equal(arena.materials.cover.map.image.width,128);
@@ -39,11 +40,11 @@ test('all 126 physical prop clusters preserve both-phase nav, spawn, hazard, and
   };
   for(const id of MAP_ORDER.filter(id=>id!=='night-city')){
     const world=new CANNON.World(),arena=new Arena({mapId:id,scenery:false}).build(world),map=arena.mapConfig;
-    const props=map.worldProps;
+    const props=map.worldProps.filter(p=>!p.district);
     const groups=new Map();
     for(const p of props){if(!groups.has(p.group))groups.set(p.group,[]);groups.get(p.group).push(p);}
     assert.equal(groups.size,18);clusters+=groups.size;
-    const physical=arena.staticBodies.filter(b=>b.userData.role==='world-prop');
+    const physical=arena.staticBodies.filter(b=>b.userData.role==='world-prop'&&!b.name.startsWith('world_prop_district_'));
     assert.equal(physical.length,props.length);
     assert.equal(arena.root.children.filter(c=>c.name.startsWith('WORLD_PROPS_')).length,3);
     const floor=map.foundation.y+map.foundation.depth/2,nodes=new Map(arena.waypoints.map(n=>[n.id,n.position]));
@@ -78,4 +79,53 @@ test('all 126 physical prop clusters preserve both-phase nav, spawn, hazard, and
     arena.dispose();assert.equal(world.bodies.length,0);
   }
   assert.equal(clusters,126);
+});
+
+
+test('196 architectural modules preserve exact collider geometry, supporting surfaces and both-phase navigation clearance',()=>{
+  let total=0;
+  for(const id of MAP_ORDER.filter(id=>id!=='night-city')){
+    const world=new CANNON.World(),arena=new Arena({mapId:id,quality:'low'}).build(world),map=arena.mapConfig;
+    const props=map.worldProps.filter(p=>p.district),groups=new Set(props.map(p=>p.group));total+=groups.size;
+    assert.equal(groups.size,28,id);assert.ok(new Set(props.map(p=>p.kind)).size>=4,id);
+    const bodies=new Map(arena.staticBodies.map(b=>[b.name,b]));
+    const targets=[...arena.spawnPoints,...arena.enemySpawnPoints,...arena.objectivePoints.map(p=>p.position)];
+    const nodes=new Map(arena.waypoints.map(n=>[n.id,n.position]));
+    const routes=[];
+    for(const {a,b} of arena.navigationEdges){
+      const p=nodes.get(a),q=nodes.get(b),count=Math.max(1,Math.ceil(p.distanceTo(q)/.6));
+      for(let i=0;i<=count;i++)routes.push(p.clone().lerp(q,i/count));
+    }
+    const finish=arena.scenery.districtArchitecture;
+    assert.ok(finish.mesh.userData.visualOnly);assert.equal(finish.props.length,props.length);
+    assert.ok(finish.mesh.visible);const hits=[];finish.mesh.raycast(new THREE.Raycaster(),hits);assert.deepEqual(hits,[]);
+    const member=new Map(props.map(p=>[p.name.toLowerCase(),p.group]));
+    const ground=new Map();for(const p of props)ground.set(p.group,Math.min(ground.get(p.group)??Infinity,p.position[1]-p.size[1]/2));
+    for(let phase=0;phase<2;phase++){
+      for(const p of props){
+        const body=bodies.get(p.name.toLowerCase());assert.ok(body,p.name);
+        assert.deepEqual(body.position.toArray(),p.position);assert.deepEqual(body.shapes[0].halfExtents.toArray(),p.size.map(v=>v/2));
+        if(body.aabbNeedsUpdate)body.updateAABB();const q=body.aabb;
+        const near=(n,m,ym)=>n.x>q.lowerBound.x-m&&n.x<q.upperBound.x+m&&n.z>q.lowerBound.z-m&&n.z<q.upperBound.z+m&&n.y>q.lowerBound.y-ym&&n.y<q.upperBound.y+ym;
+        assert.ok(!routes.some(n=>near(n,.78,.85)),id+' route '+p.name);
+        assert.ok(!targets.some(n=>near(n,2.4,1.4)),id+' target '+p.name);
+        for(const other of arena.staticBodies){
+          if(other===body||other.name.includes('foundation')||member.get(other.name)===p.group)continue;
+          if(other.aabbNeedsUpdate)other.updateAABB();const b=other.aabb;
+          assert.ok(!['x','y','z'].every(axis=>q.upperBound[axis]>b.lowerBound[axis]+.04&&q.lowerBound[axis]<b.upperBound[axis]-.04),id+' overlap '+p.name+' '+other.name);
+        }
+        const y=ground.get(p.group);
+        if(Math.abs(q.lowerBound.y-y)<.025){
+          for(const x of [q.lowerBound.x+.04,p.position[0],q.upperBound.x-.04])for(const z of [q.lowerBound.z+.04,p.position[2],q.upperBound.z-.04]){
+            const h=arena.getSurfaceHeight(new THREE.Vector3(x,y+.15,z),{currentY:y+.15,above:.25,below:.45});
+            assert.ok(h!==null&&Math.abs(h-y)<.06,id+' unsupported '+p.name);
+          }
+        }
+      }
+      arena.applyShift('all');
+    }
+    let disposed=0;finish.maps.map.addEventListener('dispose',()=>disposed++);
+    arena.dispose();assert.equal(disposed,1);assert.equal(world.bodies.length,0);
+  }
+  assert.equal(total,196);
 });

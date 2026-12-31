@@ -64,7 +64,7 @@ test('three map-specific render layers are batched, deterministic, and never par
       const hits=[];child.raycast(new THREE.Raycaster(new THREE.Vector3(0,0,50),new THREE.Vector3(0,0,-1)),hits); assert.deepEqual(hits,[]);
       if(child.isInstancedMesh) {assert.ok(child.boundingSphere && Number.isFinite(child.boundingSphere.radius));}
     });
-    assert.ok(drawCalls<=24,`${id}: ${drawCalls} decorative draw calls`);
+    assert.ok(drawCalls<=24+(scenery.districtArchitecture?1:0),`${id}: ${drawCalls} decorative draw calls`);
     assert.ok(instances<=3000,`${id}: ${instances} decorative instances`);
     arena.dispose();
   }

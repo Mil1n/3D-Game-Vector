@@ -229,6 +229,88 @@ for(const b of buildings.filter(b=>b.floors.length===3)){
  prop('density_'+b.id+'_roof_module','freight',x+side*7.5,roof,z-outer*7.5,streetModels.freight);
 }
 const densityProps=cityProps.slice(densityStart);
+// DISTRICT WORKS: build substantial, human-scale neighborhoods inside the
+// existing city. The footprint is unchanged. Every solid architectural piece
+// goes through the same reserved-route / collision guard as street furniture.
+const districtStart=cityProps.length;
+const districtModels={
+  pavilion:[
+    ['foot_a',-3.8,.3,-2.8,1.2,.6,1.2],['foot_b',3.8,.3,-2.8,1.2,.6,1.2],
+    ['foot_c',-3.8,.3,2.8,1.2,.6,1.2],['foot_d',3.8,.3,2.8,1.2,.6,1.2],
+    ...[-1,1].flatMap(x=>[-1,1].map(z=>['column_'+x+'_'+z,x*3.8,2.75,z*2.8,.52,4.9,.52])),
+    ['canopy',0,5.25,0,9.2,.35,7.2,'cover'],['roof_ridge',0,5.64,0,8.0,.38,5.8,'structure'],
+    ['directory',0,4.56,3.55,5.7,.68,.26,'cover'],['bench_l',-3.0,.53,0,1.2,1.06,2.8,'cover'],
+    ['bench_r',3.0,.53,0,1.2,1.06,2.8,'cover'],
+  ],
+  servicehall:[
+    ['foundation',0,.22,0,7.9,.44,6.1,'structure'],
+    ['glazed_body',0,2.77,0,7.5,4.66,5.7,'structure'],
+    ['roof',0,5.37,0,8.2,.52,6.4,'cover'],
+    ['roof_machine',-1.6,6.25,0,2.5,1.24,2.7,'structure'],
+    ['roof_vent',1.8,5.96,0,2.3,.66,2.3,'structure'],
+    ['shade',0,3.65,3.17,6.8,.22,1.7,'cover'],
+    ['mark',0,4.40,2.94,5.5,.7,.14,'cover'],
+    ['column_l',-3.55,2.68,3.0,.28,4.8,.32,'structure'],
+    ['column_r',3.55,2.68,3.0,.28,4.8,.32,'structure'],
+  ],
+  freightcourt:[
+    ['rack_a',-2.65,1.66,0,2.7,3.32,5.8,'structure'],
+    ['rack_b',2.65,1.66,0,2.7,3.32,5.8,'structure'],
+    ['rack_a_top',-2.65,3.7,0,2.8,.76,5.9,'cover'],
+    ['rack_b_top',2.65,3.7,0,2.8,.76,5.9,'cover'],
+    ['gantry_l',-3.75,4.5,-2.7,.35,3.0,.35,'structure'],
+    ['gantry_r',3.75,4.5,-2.7,.35,3.0,.35,'structure'],
+    ['crossbeam',0,5.83,-2.7,8.0,.35,.55,'cover'],
+    ['label',0,5.2,-2.7,3.6,.64,.20,'cover'],
+  ],
+  garden:[
+    ['island',0,.34,0,7.6,.68,5.0,'cover'],
+    ['tree_l',-2.1,2.04,0,.62,2.72,.62,'structure'],
+    ['tree_r',2.1,2.04,0,.62,2.72,.62,'structure'],
+    ['crown_l',-2.1,4.38,0,3.8,2.0,3.6,'cover'],
+    ['crown_r',2.1,4.38,0,3.8,2.0,3.6,'cover'],
+    ['crown_top_l',-2.1,5.66,0,2.8,.70,2.8,'cover'],
+    ['crown_top_r',2.1,5.66,0,2.8,.70,2.8,'cover'],
+    ['seat_a',0,.48,-2.86,5.8,.96,.8,'structure'],
+    ['seat_b',0,.48,2.86,5.8,.96,.8,'structure'],
+  ],
+  billboard:[
+    ['foot_l',-2.7,.24,0,1.25,.48,1.55],['foot_r',2.7,.24,0,1.25,.48,1.55],
+    ['mast_l',-2.7,2.8,0,.50,5.1,.50],['mast_r',2.7,2.8,0,.50,5.1,.50],
+    ['screen',0,5.48,0,6.2,2.45,.42,'cover'],['cap',0,6.82,0,6.5,.24,.68,'structure'],
+  ],
+};
+const largeDistricts=[];
+const swapParts=parts=>parts.map(([n,x,y,z,w,h,d,m])=>[n,z,y,-x,d,h,w,m]);
+function district(kind,x,z,tag,turn=false){
+  if(Math.abs(x)<8||largeDistricts.some(p=>Math.hypot(p[0]-x,p[1]-z)<11.5))return false;
+  if(!prop('district_'+tag,kind,x,0,z,turn?swapParts(districtModels[kind]):districtModels[kind]))return false;
+  largeDistricts.push([x,z]);return true;
+}
+// Four neighborhoods, each with a distinct mix of facilities and pedestrian
+// spaces; the boulevard, east/west cross-road and original gates remain open.
+for(const sx of [-1,1])for(const sz of [-1,1]){
+ const key=(sx<0?'W':'E')+(sz<0?'N':'S');
+ const requests=[
+   ['pavilion',13,82],['servicehall',26,82],['garden',24,51],
+   ['pavilion',19,19],['billboard',14,63],['freightcourt',83,83],
+   ['servicehall',97,37],['garden',92,67],['billboard',38,35],
+   ['pavilion',78,14],['servicehall',90,20],['freightcourt',102,73],
+ ];
+ for(const [i,[kind,x,z]] of requests.entries()){
+   const shifts=[[0,0],[0,-5],[4,0],[-4,0],[0,5],[5,4],[-5,4],[5,-4],[-5,-4],[0,-9]];
+   for(const [dx,dz] of shifts)if(district(kind,sx*(x+dx),sz*(z+dz),key+'_'+i,i%2===1))break;
+ }
+}
+// Fill further gaps near public halls and the wide avenue, where high
+// signage and open colonnades make the empty width visually readable.
+for(const sx of [-1,1]){
+ for(const [i,[kind,x,z]] of [['pavilion',13,-3],['billboard',27,0],['garden',35,6],['freightcourt',77,-4],['servicehall',102,-19]].entries()){
+   for(const dz of [0,5,-5,9,-9])if(district(kind,sx*x,z+dz,'MID_'+sx+'_'+i,i%2===0))break;
+ }
+}
+const districtProps=cityProps.slice(districtStart);
+
 const blocked=(x,z,margin=1.15)=>{
   if(objectives.some(({position:p})=>p[1]<2&&Math.hypot(x-p[0],z-p[2])<1.4+margin))return true;
   if(Math.hypot(x,z)<6)return true;
@@ -308,7 +390,7 @@ export const NIGHT_CITY={
   hazards:{zones:[{id:id+'-surge',name:'Фазовый разряд',cause:'Нестабильная зона',position:[0,0,-50],radius:3,triggerHeight:2.6,initialDelay:6,telegraphDuration:1.5,activeDuration:2.5,cooldown:9,tickInterval:.75,damage:8}]},
   explosives:[{id:id+'-cell-a',position:[-22,0,-12]},{id:id+'-cell-b',position:[22,0,12]},{id:id+'-cell-c',position:[0,0,-82]}],
   spawns:{player:[[0,1.05,85],[-100,1.05,82],[100,1.05,82]],enemyPoints,enemyBands:[]},navigation,
-  city:{buildings,props:cityProps,density:{groups:new Set(densityProps.map(p=>p.id)).size,components:densityProps.length},roads:[{id:'boulevard',position:[0,0,0],size:[52,188]},{id:'cross-street',position:[0,0,24],size:[224,12]},{id:'cross-north',position:[0,0,-24],size:[224,12]}],plazas:[{id:'central',position:[0,0,0],size:[36,30]},{id:'market',position:[-59,0,0],size:[30,20]},{id:'transit',position:[59,0,0],size:[30,20]}]},
+  city:{buildings,props:cityProps,districts:{groups:new Set(districtProps.map(p=>p.id)).size,components:districtProps.length},density:{groups:new Set(densityProps.map(p=>p.id)).size,components:densityProps.length},roads:[{id:'boulevard',position:[0,0,0],size:[52,188]},{id:'cross-street',position:[0,0,24],size:[224,12]},{id:'cross-north',position:[0,0,-24],size:[224,12]}],plazas:[{id:'central',position:[0,0,0],size:[36,30]},{id:'market',position:[-59,0,0],size:[30,20]},{id:'transit',position:[59,0,0],size:[30,20]}]},
   cityInteractions:{doors,props:[]},
   raid:{caches:raidItems([['hotel','Гостиница',-54,-48],['office','Офис',54,-48],['arcade','Аркада',-54,48],['residence','Апартаменты',54,48],['market','Рынок',-59,0],['transit','Транспорт',59,0]]),artifacts:raidItems([['north','Северный бульвар',0,-84],['south','Южный бульвар',0,58]]),exits:raidItems([['west','Западный проезд',-103,0],['east','Восточный проезд',103,0]])},
   rift:{atmosphere:'neon',area:w*d,roofCount:4,platforms,interiors:buildings,undercrofts:[],breakables,districts:buildings.map(b=>({id:b.id.toLowerCase(),name:b.name,position:b.position})),secrets:[{id:id+'-archive',name:'Скрытый архив',position:secret,radius:4,gateIndex:0}]}

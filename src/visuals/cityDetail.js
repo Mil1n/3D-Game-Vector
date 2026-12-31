@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-const TILE=80,COLS=5,ROWS=6,W=TILE*COLS,H=TILE*ROWS;
-const T={metal:0,lamp:1,signal:2,slats:3,planter:4,green:5,kiosk:6,terminal:7,cabinet:8,vent:9,antenna:10,manhole:11,tactile:12,arrow:13,drain:14,poster:15,rug:16,desk:17,vending:18,arcade:19,shuttle:20,glass:21,pod:22,shelter:23,transit:24,bark:25,foliage:26,stall:27,freight:28,wayfinder:29};
+const TILE=80,COLS=5,ROWS=8,W=TILE*COLS,H=TILE*ROWS;
+const T={metal:0,lamp:1,signal:2,slats:3,planter:4,green:5,kiosk:6,terminal:7,cabinet:8,vent:9,antenna:10,manhole:11,tactile:12,arrow:13,drain:14,poster:15,rug:16,desk:17,vending:18,arcade:19,shuttle:20,glass:21,pod:22,shelter:23,transit:24,bark:25,foliage:26,stall:27,freight:28,wayfinder:29,facade:30,roof:31,marquee:32,screen:33,column:34,paving:35,parking:36,industrial:37,lab:38,dock:39};
 const FONT={
   A:['01110','10001','10001','11111','10001','10001','10001'],C:['01111','10000','10000','10000','10000','10000','01111'],D:['11110','10001','10001','10001','10001','10001','11110'],
   E:['11111','10000','10000','11110','10000','10000','11111'],F:['11111','10000','10000','11110','10000','10000','10000'],G:['01111','10000','10000','10011','10001','10001','01111'],
@@ -162,6 +162,57 @@ function buildAtlas(){
         if(y<10)c=C.amber;
         e=y>60&&y<74?[15,65,58]:[0,0,0];
         break;
+      case T.facade:{
+        // Four window bays and two floors within one facade panel.
+        const h=y%35,k=x%19,frame=k<3||h<5||y<5||y>75;
+        c=border?[83,118,133]:frame?[52,78,94]:[24,56,81];
+        if(!frame&&((Math.floor(x/19)+Math.floor(y/35))%3!==1)){c=[105,158,173];e=[26,64,76];}
+        if(y>70)c=[58,115,137];
+        break;}
+      case T.roof:
+        c=border?[39,65,75]:(x%16<2||y%20<2?[62,84,94]:[87,111,118]);
+        if(y>68&&y<73){c=[111,205,202];e=[32,96,98];}break;
+      case T.marquee:
+        c=border?[68,98,112]:[19,45,65];
+        if(y<12||y>66){c=C.mint;e=[37,116,102];}
+        if(y>17&&y<45&&x>7&&x<73){c=(x%13<3||y%8<2)?[92,157,167]:[30,65,88];e=[9,35,46];}break;
+      case T.screen:
+        c=border?[56,82,99]:[17,35,61];
+        if(y>55&&x>5&&x<75){c=[76,203,219];e=[33,112,137];}
+        if(y>14&&y<48&&x>8&&x<72){c=(x%19<4||y%12<2)?[92,151,183]:[38,69,106];e=[9,34,60];}
+        if(y<9){c=C.amber;e=[76,41,12];}break;
+      case T.column:
+        c=border?[39,58,66]:[110,134,141];
+        if(x>23&&x<56)c=[76,99,113];
+        if(x>34&&x<45&&y>9&&y<70){c=[101,226,217];e=[31,91,85];}
+        if(y<8||y>72)c=[58,80,91];
+        break;
+      case T.paving:{
+        const row=Math.floor(y/20),xx=(x+(row%2)*10)%20;
+        c=xx<2||y%20<2?[53,72,78]:[111+row*2,130+row*2,136+row*2];
+        if(x<3||x>76||y<3||y>76)c=[89,115,126];break;}
+      case T.parking:
+        c=[59,78,89];
+        if(x<3||x>76||y<3||y>76)c=[179,193,179];
+        if((y<13||y>67)&&((x+y)%18<8))c=[198,162,94];
+        if(x>37&&x<43)c=[126,154,157];break;
+      case T.industrial:
+        c=border?[55,59,63]:[94,100,103];
+        if(x%15<3||y%25<3)c=[45,58,65];
+        if(y>40&&y<54)c=(x+y)%18<9?[220,140,63]:[40,50,53];
+        if(y>8&&y<27&&x>8&&x<72)c=y%6<2?[43,54,60]:[137,148,151];
+        break;
+      case T.lab:
+        c=border?[58,93,110]:[145,179,187];
+        if(x%26<3||y%25<3)c=[65,101,120];
+        if(y>47&&y<65&&x>8&&x<72){c=[39,104,144];e=[14,44,70];}
+        if(y>16&&y<25)c=[97,213,218];break;
+      case T.dock:
+        c=border?[44,53,79]:[97,101,127];
+        if(x%16<2||y%22<3)c=[54,58,86];
+        if(y>55&&y<71){c=[177,134,224];e=[48,33,90];}
+        if(y>11&&y<23)c=[52,70,102];
+        break;
       case T.arcade:
         c=border?C.edge:C.dark;
         if(y>60&&x>6&&x<74){c=C.purple;e=C.purple.map(v=>v*.6);}
@@ -174,6 +225,7 @@ function buildAtlas(){
   text(T.poster,'CITY 07',59,C.dark,[0,0,0]);text(T.vending,'SERVICE',64,C.dark,[0,0,0]);
   text(T.arcade,'ARCADE',65,C.cream,C.purple.map(v=>v*.3));
   text(T.transit,'TRANSIT',62,C.dark,[0,0,0]);text(T.stall,'MARKET',65,C.dark,[0,0,0]);text(T.wayfinder,'DISTRICT',64,C.dark,[0,0,0]);text(T.freight,'CARGO 07',18,C.dark,[0,0,0]);
+  text(T.marquee,'SERVICE',64,C.dark,[0,0,0]);text(T.screen,'SECTOR 07',60,C.dark,[0,0,0]);
   const map=(data,name)=>{
     const t=new THREE.DataTexture(data,W,H);t.name=name;t.colorSpace=THREE.SRGBColorSpace;
     t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.anisotropy=4;t.needsUpdate=true;return t;
@@ -204,7 +256,7 @@ class Batch {
 }
 function frontYaw(prop,config){
   const [x,,z]=prop.position;
-  const b=config.city.buildings.find(b=>Math.abs(x-b.position[0])<b.size[0]/2&&Math.abs(z-b.position[2])<b.size[2]/2);
+  const b=config.city?.buildings?.find(b=>Math.abs(x-b.position[0])<b.size[0]/2&&Math.abs(z-b.position[2])<b.size[2]/2);
   const target=b?.position??[0,0,z];
   const dx=target[0]-x,dz=target[2]-z;
   return Math.abs(dx)>=Math.abs(dz)?(dx>=0?Math.PI/2:-Math.PI/2):(dz>=0?0:Math.PI);
@@ -231,6 +283,13 @@ function sideTile(prop,isFront){
   if(kind==='freight')return T.freight;
   if(kind==='wayfinder')return part==='sign'?T.wayfinder:T.metal;
   if(kind==='monument')return part==='light'?T.lamp:T.planter;
+  if(kind==='pavilion'||kind==='canopy')return part==='directory'?T.marquee:part.includes('post')||part.includes('column')?T.column:part.includes('bench')?T.slats:T.roof;
+  if(kind==='servicehall')return part==='glazed_body'?T.facade:part==='mark'?T.marquee:part.includes('column')?T.column:part.includes('machine')||part.includes('vent')?T.vent:T.roof;
+  if(kind==='freightcourt'||kind==='cargo')return part.includes('rack')||part.includes('stack')?T.freight:part.includes('label')?T.marquee:T.industrial;
+  if(kind==='garden')return part.includes('crown')?T.foliage:part.includes('tree')?T.bark:part.includes('seat')?T.slats:T.planter;
+  if(kind==='billboard'||kind==='screen')return part==='screen'?T.screen:part.includes('mast')?T.column:T.roof;
+  if(kind==='gantry')return part==='sign'?T.marquee:part.includes('column')?T.column:T.industrial;
+  if(kind==='machinery'||kind==='tower')return part==='control'||part==='signal'?T.terminal:part.includes('tower')||part==='vent'?T.vent:T.industrial;
   return T.metal;
 }
 function topTile(prop){
@@ -242,17 +301,22 @@ function topTile(prop){
   if(prop.kind==='shuttle')return T.shuttle;
   if(prop.kind==='shelter'||prop.kind==='stall')return prop.part==='seat'?T.slats:prop.kind==='stall'?T.stall:T.shelter;
   if(prop.kind==='freight')return T.freight;
+  if(prop.kind==='garden')return prop.part.includes('crown')?T.foliage:prop.part.includes('tree')?T.bark:prop.part.includes('seat')?T.slats:T.green;
+  if(['pavilion','servicehall','canopy','billboard','screen','gantry'].includes(prop.kind))return T.roof;
+  if(['freightcourt','cargo','machinery','tower'].includes(prop.kind))return T.industrial;
   return T.metal;
 }
 function paintProp(batch,prop,config){
   const [x,y,z]=prop.position,[w,h,d]=prop.size,front=frontYaw(prop,config),eps=.012;
   for(const [yaw,width,depth] of [[0,w,d],[Math.PI,w,d],[Math.PI/2,d,w],[-Math.PI/2,d,w]]){
-    const tile=sideTile(prop,Math.abs(wrap(yaw-front))<.01);
+    let tile=sideTile(prop,Math.abs(wrap(yaw-front))<.01);
+    if(config.id==='frost-station'&&tile===T.industrial)tile=T.lab;
+    if(config.id==='orbital-rift'&&tile===T.industrial)tile=T.dock;
     batch.wall(prop.position,yaw,width-.013,h-.013,depth/2+eps,tile);
   }
   batch.floor(x,y+h/2+eps,z,w-.014,d-.014,topTile(prop));
   // Real luminous underside on the head of the actual street-lamp collider.
-  if(prop.kind==='streetlight'&&prop.part==='head'||prop.kind==='shelter'&&prop.part==='canopy'||prop.kind==='stall'&&prop.part==='awning')batch.floor(x,y-h/2-eps,z,w-.02,d-.02,T.lamp,0,true);
+  if(prop.kind==='streetlight'&&prop.part==='head'||prop.kind==='shelter'&&prop.part==='canopy'||prop.kind==='stall'&&prop.part==='awning'||prop.kind==='pavilion'&&prop.part==='canopy'||prop.kind==='canopy'&&prop.part==='roof'||prop.kind==='gantry'&&prop.part==='beam')batch.floor(x,y-h/2-eps,z,w-.02,d-.02,T.lamp,0,true);
 }
 function surfaceSafe(config,x,z,r=.9){
   const p=[x,0,z];
@@ -290,6 +354,17 @@ export function createCityDetail(scenery){
   }
   for(const side of [-1,1])for(let z=-68;z<=68;z+=6.5){
     if(surfaceSafe(config,side*21.6,z,1.2))batch.floor(side*21.6,y,z,1.3,.24,T.tactile);
+  }
+  // Architectural zones receive continuous sidewalk tiles and marked parking
+  // bays. Large areas now read as intentional plazas instead of plain asphalt.
+  for(const side of [-1,1])for(let z=-81;z<=81;z+=6){
+    for(const x of [side*6.8,side*27.3]){
+      if(surfaceSafe(config,x,z,2.2))batch.floor(x,y+.008,z,3.8,5.9,T.paving);
+    }
+    if(surfaceSafe(config,side*19,z,2.5))batch.floor(side*19,y+.007,z,4.4,5.4,T.parking);
+  }
+  for(const side of [-1,1])for(const sz of [-1,1])for(let x=39;x<=100;x+=7)for(const z of [sz*18,sz*75,sz*87]){
+    if(surfaceSafe(config,side*x,z,2.8))batch.floor(side*x,y+.008,z,5.8,5.6,T.paving);
   }
   const baseCount=batch.indices.length;
   // Higher quality gets tactile curb edges, vestibule mats and equipment
@@ -331,4 +406,15 @@ export function createCityDetail(scenery){
       material.emissiveIntensity=(quality==='low'?.4:.9)*(1-daylight*.66);
     },
     dispose:()=>{mesh.geometry.dispose();material.dispose();maps.map.dispose();maps.emissiveMap.dispose();}};
+}
+
+export function createArchitectureDetail(scenery){
+  const config=scenery.config,props=(config.worldProps??[]).filter(p=>p.district);
+  if(!props.length)return null;
+  const batch=new Batch();
+  for(const p of props)paintProp(batch,p,config);
+  const maps=buildAtlas(),material=new THREE.MeshStandardMaterial({map:maps.map,emissiveMap:maps.emissiveMap,emissive:0xffffff,
+    emissiveIntensity:.70,roughness:.72,metalness:.1,alphaTest:.48,side:THREE.FrontSide});
+  const mesh=batch.mesh(material);mesh.name='DISTRICT_ARCHITECTURE_DETAIL';scenery.layers.base.add(mesh);
+  return {mesh,maps,props,dispose:()=>{mesh.geometry.dispose();material.dispose();maps.map.dispose();maps.emissiveMap.dispose();}};
 }

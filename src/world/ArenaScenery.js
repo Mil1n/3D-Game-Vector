@@ -4,6 +4,7 @@ import { makeEnvironmentProbe, makeSurfaceDetail } from '../visuals/environmentA
 import { buildEvolutionLandmarks, createEvolutionTransport, evolutionFacadeFinish } from '../visuals/evolutionScenery.js';
 import { createCityArt, buildCitySkyline } from '../visuals/cityArt.js';
 import { buildWorldDetail, makeWorldDetailFinish } from '../visuals/worldDetail.js';
+import { createArchitectureDetail } from '../visuals/cityDetail.js';
 
 // The scenery layer is deliberately cosmetic: no physics objects, no nav data,
 // no gameplay markers. Near-surface details sit a few millimetres above the
@@ -342,6 +343,7 @@ export class ArenaScenery {
     if (!this.config.workshop) this._spireDetails();
     if(theme.variant!==7&&!config.workshop){
       buildWorldDetail(this);
+      this.districtArchitecture=createArchitectureDetail(this);
       this.worldDetailFinish=makeWorldDetailFinish(THREE,config,arenaMaterials);
     }
     this._assemble();
@@ -1060,6 +1062,7 @@ export class ArenaScenery {
       layer.clear();
     }
     this.worldDetailFinish?.dispose();
+    this.districtArchitecture?.dispose();
     for(const material of this.boundMaterials) {
       if(material.map!==this.surfaceTexture&&material.map!==this.foundationFinish?.map)continue;
       material.map=null;
