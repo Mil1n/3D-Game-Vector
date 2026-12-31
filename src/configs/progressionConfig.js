@@ -12,7 +12,7 @@ export const PROGRESSION_CONFIG = Object.freeze({
   masterySelectionLimit: 3,
 });
 
-export const RUN_MODES = Object.freeze(['normal', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless']);
+export const RUN_MODES = Object.freeze(['normal', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition']);
 const safeNumber = (value, limit = Number.MAX_SAFE_INTEGER) => {
   const number = typeof value === 'number' || typeof value === 'string' ? Number(value) : 0;
   return Number.isFinite(number) ? Math.min(limit, Math.max(0, number)) : 0;
@@ -59,6 +59,7 @@ export function normalizeRunEntry(value = {}, modeHint) {
     scenarioId: safeText(value.scenarioId), wave: count(value.wave),
     chapterId: mode === 'story' && getCampaignChapter(value.chapterId)?.id === value.chapterId ? value.chapterId : null,
     roundsCompleted: count(value.roundsCompleted),
+    ...(mode==='expedition'?{expeditionBranch:['archive','resonance'].includes(value.expeditionBranch)?value.expeditionBranch:null,expeditionCompleted:Math.min(5,count(value.expeditionCompleted))}:{}),
     checkpointsCompleted: count(value.checkpointsCompleted), checkpointCount: count(value.checkpointCount),
   };
 }

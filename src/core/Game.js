@@ -479,6 +479,7 @@ export class Game {
       const objective = this.director?.objective;
       this.navigator?.update({
         mapId: this.matchMapId, position: this.player?.position, yaw: this.player?.yaw,
+        alternatives: objective?.type==='route-choice'?objective.choices:[],
         target: objective?.type === 'collect'
           ? this.director?.fragments?.find(fragment => fragment.visible)?.position ?? null
           : ['activate','hold','extract','checkpoint'].includes(objective?.type) ? objective.position : null,
@@ -745,13 +746,14 @@ export class Game {
     this.debug.registerCommand('filloverdrive', () => {this.economyEligible=false;return this.debug.hooks.fillOverdrive();}, 'charge Overdrive');
   }
 
-  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic', chapterId = null } = {}) {
+  async startMatch({ difficulty = this.matchDifficulty, tutorial = false, mapId = null, map = null, mode = null, dailyDate, scenarioId = 'classic', chapterId = null, expeditionSeed } = {}) {
     if (this.disposed) return;
-    const modeOptions = { difficulty, tutorial, mapId: mapId ?? map ?? this.matchMapId, mode, dailyDate, scenarioId, chapterId };
+    const modeOptions = { difficulty, tutorial, mapId: mapId ?? map ?? this.matchMapId, mode, dailyDate, scenarioId, chapterId, expeditionSeed };
     if (modeOptions.mapId === WORKSHOP_ID && mode !== 'practice') modeOptions.mapId='night-district';
     let modeInfo;
     try { modeInfo = createModeInfo(modeOptions); }
     catch (error) {
+      if (mode === 'expedition') {this.ui.showToast({type:'warning',title:'Экспедиция',message:'Некорректный код маршрута.'});return false;}
       if (mode !== 'daily') throw error;
       modeInfo = createModeInfo({ ...modeOptions, dailyDate: undefined });
     }
@@ -821,6 +823,7 @@ export class Game {
     this.effects.reset();
     this.enemies.reset();
     this.enemies.setDifficulty(this.matchDifficulty);
+    this.enemies.setExpeditionAI?.(modeInfo.mode === 'expedition');
     if (modeInfo.seed !== null) {
       this.enemies.random = modeRandom(modeInfo.seed, 'npc');
       this.upgrades.random = modeRandom(modeInfo.seed, 'upgrades');
@@ -966,7 +969,7 @@ export class Game {
         chapterId:modeInfo.chapterId, dailyDate:modeInfo.dailyDate, scenarioId:modeInfo.scenarioId,
         economyRunId, economyEligible:eligible, economyKills };
       if (modeInfo.campaignProgress) progress = await this.achievements.finishRun(victory, result);
-      else if (['trial', 'survival', 'daily', 'story', 'boss-rush', 'endless'].includes(modeInfo.mode)) {
+      else if (['trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition'].includes(modeInfo.mode)) {
         // Even a disqualified attempt must consume the ticket without credit.
         if (stats?.recordEligible!==false && this.director?.recordEligible!==false) progress=await this.save.recordModeResult?.(modeInfo,result)??progress;
         else if(economyRunId) await this.save.cancelEconomyRun?.(economyRunId);
@@ -976,7 +979,7 @@ export class Game {
       this.ui.showToast({ type: 'warning', title: 'Сохранение', message: 'Результат показан, но профиль не удалось обновить.' });
     }
     this.ui.profile = this.decorateProfile?.(this.save.getProfile()) ?? this.save.getProfile();
-    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, xp:modeInfo.campaignProgress ? stats?.xp : 0, victory, cause, newBest: Boolean(progress.newBest), coinsAwarded:progress.coinsAwarded??0, modeInfo });
+    this.ui.showResults(victory ? 'victory' : 'defeat', { ...stats, xp:modeInfo.campaignProgress ? stats?.xp : 0, victory, cause, newBest: Boolean(progress.newBest), coinsAwarded:progress.coinsAwarded??0, contractsAwarded:progress.contractsAwarded??[], modeInfo });
   }
 
   restartMatch() {
@@ -984,7 +987,7 @@ export class Game {
     return this.startMatch({
       difficulty: this.matchDifficulty, mapId: this.matchMapId, tutorial: false,
       mode: modeInfo?.mode === 'tutorial' ? 'run' : modeInfo?.mode,
-      dailyDate: modeInfo?.dailyDate ?? undefined, scenarioId: modeInfo?.scenarioId ?? 'classic', chapterId:modeInfo?.chapterId,
+      dailyDate: modeInfo?.dailyDate ?? undefined, scenarioId: modeInfo?.scenarioId ?? 'classic', chapterId:modeInfo?.chapterId, expeditionSeed:modeInfo?.mode==='expedition'?modeInfo.seed:undefined,
     });
   }
 

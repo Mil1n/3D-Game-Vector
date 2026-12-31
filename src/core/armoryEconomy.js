@@ -1,14 +1,15 @@
-import { SKIN_CATALOG } from '../configs/skinConfigs.js';
+import { SKIN_CATALOG, ALL_SKIN_CATALOG } from '../configs/skinConfigs.js';
 import { MAP_ORDER } from '../configs/mapConfigs.js';
 import { getCampaignChapter } from '../configs/campaignConfigs.js';
 import { SCENARIO_CONFIGS, getDailyChallenge } from '../configs/modeConfigs.js';
 import { WEAPON_ORDER } from '../configs/weaponConfigs.js';
+import { normalizeContracts, settleContracts, contractUnlockedSkinIds, getContractState } from './contracts.js';
 
 export const CASE_PRICE = 50;
 export const DEFAULT_SKIN = 'default';
-const VALID_MODES = new Set(['run', 'normal', 'survival', 'daily', 'story', 'boss-rush', 'endless']);
+const VALID_MODES = new Set(['run', 'normal', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition']);
 const DIFFICULTIES = new Set(['easy', 'normal', 'hard']);
-const VALID_SKINS = new Map(SKIN_CATALOG.map(skin => [skin.id, skin]));
+const VALID_SKINS = new Map(ALL_SKIN_CATALOG.map(skin => [skin.id, skin]));
 const count = v => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0;
 const safeText = v => typeof v === 'string' && v.length <= 120 ? v : '';
 const TICKET = /^[a-f0-9]{32}$/;
@@ -36,6 +37,12 @@ function runIdentity(info = {}) {
     const chapter=getCampaignChapter(chapterId);
     if(!chapter||chapter.mapId!==mapId||chapter.scenarioId!==scenarioId)return null;
   }
+  if (mode === 'expedition') {
+    const seed=info.expeditionSeed??info.seed;
+    if(!Number.isInteger(seed)||seed<0||seed>0xffffffff)return null;
+    if(info.expeditionSeed!=null&&info.seed!=null&&info.expeditionSeed!==info.seed)return null;
+    return { mode, mapId, difficulty, scenarioId, dailyDate, chapterId, seed };
+  }
   return { mode, mapId, difficulty, scenarioId, dailyDate, chapterId };
 }
 function activeRun(value) {
@@ -47,12 +54,14 @@ export function normalizeArmory(value = {}) {
   const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const earned = count(input.earned);
   const spent = Math.min(earned, count(input.spent));
-  const owned = Array.isArray(input.owned) ? [...new Set(input.owned.filter(id => VALID_SKINS.has(id)))] : [];
+  const contracts=normalizeContracts(input.contracts);
+  const purchased = Array.isArray(input.owned) ? input.owned.filter(id => VALID_SKINS.has(id)&&!VALID_SKINS.get(id).exclusive) : [];
+  const owned = [...new Set([...purchased,...contractUnlockedSkinIds(contracts)])];
   const equipped = Object.fromEntries(WEAPON_ORDER.map(scope => {
     const id = input.equipped?.[scope];
     return [scope, owned.includes(id) ? id : DEFAULT_SKIN];
   }));
-  return { version:1, coins:earned-spent, earned, spent, owned, equipped, activeRun:activeRun(input.activeRun) };
+  return { version:1, coins:earned-spent, earned, spent, owned, equipped, contracts, activeRun:activeRun(input.activeRun) };
 }
 
 export function getArmoryState(profile = {}) {
@@ -62,7 +71,8 @@ export function getArmoryState(profile = {}) {
   return {
     coins:state.coins, earned:state.earned, spent:state.spent,
     owned:[...state.owned], equipped:{...state.equipped},
-    items:SKIN_CATALOG.map(skin => ({...skin, owned:state.owned.includes(skin.id), caseChance:state.owned.includes(skin.id)?0:chance})),
+    items:ALL_SKIN_CATALOG.map(skin => ({...skin, owned:state.owned.includes(skin.id), caseChance:skin.exclusive||state.owned.includes(skin.id)?0:chance})),
+    contracts:getContractState(profile),
     casePrice:CASE_PRICE,
     caseOdds:unowned.map(({id,name,rarity})=>({id,name,rarity,chance})),
     collectionComplete:unowned.length===0,
@@ -99,11 +109,11 @@ export function cancelArmoryRun(profile,id) {
   return withArmory(profile,state);
 }
 
-export function settleArmoryRun(profile,result,modeInfo={}, {accepted=true} = {}) {
+export function settleArmoryRun(profile,result,modeInfo={}, {accepted=true,now=new Date()} = {}) {
   const state=normalizeArmory(profile.progression?.armory);
   const id=result?.economyRunId ?? modeInfo?.economyRunId;
   const ticket=state.activeRun;
-  if (!ticket || !validTicket(id) || ticket.id !== id) return {profile,coinsAwarded:0};
+  if (!ticket || !validTicket(id) || ticket.id !== id) return {profile,coinsAwarded:0,contractsAwarded:[]};
   state.activeRun=null; // consume even if the run was debugged, aborted or invalid
   const identity=runIdentity({...result,...modeInfo});
   const matching=identity && Object.entries(identity).every(([key,v])=>ticket[key]===v);
@@ -114,7 +124,13 @@ export function settleArmoryRun(profile,result,modeInfo={}, {accepted=true} = {}
   const coinsAwarded=eligible ? Math.min(confirmed,Number.MAX_SAFE_INTEGER-state.earned) : 0;
   state.earned += coinsAwarded;
   state.coins=state.earned-state.spent;
-  return {profile:withArmory(profile,state),coinsAwarded};
+  // Career and daily rewards require explicit unique-actor confirmation from
+  // Game. The legacy wallet fallback remains compatible with old callers.
+  const verified=eligible&&Number.isSafeInteger(result.economyKills)?confirmed:0;
+  const settled=settleContracts(state.contracts,{mode:ticket.mode,kills:verified,victory:result.victory,now});
+  state.contracts=settled.state;
+  state.owned=[...new Set([...state.owned,...contractUnlockedSkinIds(state.contracts)])];
+  return {profile:withArmory(profile,state),coinsAwarded,contractsAwarded:settled.awards};
 }
 
 // Rejection sampling produces an exact uniform integer, including catalog
@@ -137,6 +153,7 @@ export function applyArmoryAction(profile,action,{drawIndex=secureIndex}={}) {
   if(action?.type==='purchase'){
     skin=VALID_SKINS.get(action.skinId);
     if(!skin)return failure('invalid-skin');
+    if(skin.exclusive)return failure('exclusive-skin');
     if(state.owned.includes(skin.id))return failure('already-owned');
     if(state.coins<skin.price)return failure('insufficient-coins');
     state.spent+=skin.price; state.owned.push(skin.id);

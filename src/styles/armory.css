@@ -96,3 +96,8 @@
  .armory-card-body{padding:8px 10px}
  .armory-case{padding:10px;gap:13px}
 }
+.armory-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.armory-reward-notice{margin:0;border-left:2px solid #d5bd79;border-radius:4px;padding:8px 10px;background:#282c2d;color:#d9daa9;font-size:.8rem;line-height:1.45}
+.armory-contract-locked{padding:7px 8px;border:1px solid #806c44;border-radius:6px;background:#282c2b;color:#edddad;min-height:36px;margin-top:5px}
+.armory-contract-locked small,.armory-contract-locked strong{display:block;overflow-wrap:anywhere;line-height:1.35}.armory-contract-locked small{font:600 .61rem monospace;color:#c5b88b;margin-bottom:3px}.armory-contract-locked strong{font-size:.77rem}
+@media(max-width:600px){.armory-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}

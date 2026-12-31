@@ -180,6 +180,7 @@ export class RunDirector {
       : (GAME_CONFIG.run.maxDurationSeconds ?? 600);
     this.objectiveVisual = makeObjectiveVisual();
     this.scene.add(this.objectiveVisual);
+    this.expeditionChoiceVisual=null;
     this.fragments = Array.from({ length: 3 }, () => {
       const fragment = makeFragmentVisual();
       fragment.visible = false;
@@ -217,6 +218,15 @@ export class RunDirector {
     this.random = this.modeInfo.seed !== null ? modeRandom(this.modeInfo.seed, 'director') : this.defaultRandom;
     this.maxDurationSeconds = (this.modeInfo.combat && this.modeInfo.mode !== 'survival' && !challengeModes.has(this.modeInfo.mode)) ? this.campaignDurationSeconds + (this.riftProfile ? 120 : 0) : Infinity;
     this.customCourse = this.modeInfo.mode === 'practice' && Boolean(this.arena?.mapConfig?.workshop) && Number.isInteger(this.modeInfo.checkpointCount) && this.modeInfo.checkpointCount > 0;
+    this.expeditionPlan=this.modeInfo.expeditionPlan??null;
+    this.expeditionStage=this.expeditionPlan?'survey':null;
+    this.expeditionBranch=null;
+    this.expeditionCompleted=0;
+    this.expeditionChoice=null;
+    this.expeditionGuardianId=null;
+    this.expeditionGuardianDefeated=false;
+    if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;
+    if(this.expeditionPlan)this.maxDurationSeconds=720;
     this.chapter = getCampaignChapter(this.modeInfo.chapterId);
     this.storyPlayed = new Set();
     this.storyTransmission = null;
@@ -266,6 +276,11 @@ export class RunDirector {
     this.phase = PHASES.RECON;
     this.phaseTime = 0;
     this.matchTime = 0;
+    if(this.expeditionPlan){
+      this.startExpedition();
+      this.pushHUD(true);
+      return;
+    }
     if (!this.modeInfo.combat) {
       if (this.modeInfo.mode === 'trial' || this.customCourse) this.setTrialCheckpoint();
       else this.objective = { type: 'practice', title: 'СВОБОДНАЯ ТРЕНИРОВКА', detail: 'Перемещайтесь по арене без противников и ограничений времени', progress: 0, position: this.player.position.clone(), radius: 0 };
@@ -309,6 +324,7 @@ export class RunDirector {
     this.matchTime += dt;
     this.phaseTime += dt;
     this.riftEvents.update(dt);
+    if(this.expeditionPlan){this.updateExpedition(dt,input);return;}
     if (!this.modeInfo.combat) {
       if (this.modeInfo.mode === 'trial' || this.customCourse) this.updateTrialCheckpoint();
       if (this.running) {
@@ -503,14 +519,152 @@ export class RunDirector {
     this.refreshModeHUD(dt);
   }
 
+  getExpeditionState(){
+    if(!this.expeditionPlan)return null;
+    return {
+      seed:this.expeditionPlan.seed,stage:this.expeditionStage,branch:this.expeditionBranch?.id??null,
+      completed:this.expeditionCompleted,total:this.expeditionBranch?.guardian?5:4,
+      detail:this.objective?.detail??(this.expeditionStage==='complete'?'Маршрут завершён':''),
+    };
+  }
+
+  expeditionAnnounce(title,detail){
+    this.eventBus?.emit?.('director:phase',{phase:this.phase,label:title});
+    this.eventBus?.emit?.('director:announcement',{title,detail,duration:4.5});
+    this.eventBus?.emit?.('director:expedition',this.getExpeditionState());
+    this.pushHUD(true);
+  }
+
+  startExpedition(){
+    this.phase=PHASES.RECON;this.expeditionStage='survey';
+    this.setObjective({type:'activate',title:'РАЗВЕДКА // СЧИТАТЬ УЗЕЛ',detail:'Доберитесь до янтарного узла и удерживайте E',duration:1.5,position:this.getObjectivePoint(this.expeditionPlan.surveyPoint)});
+    this.enemySystem.spawn(this.expeditionPlan.roster[0]);
+    this.enemySystem.spawn(this.expeditionPlan.roster[1]);
+    this.expeditionAnnounce('ЭКСПЕДИЦИЯ // #'+this.expeditionPlan.seed,'Два маршрута, разные задачи. Сначала получите координаты развилки.');
+  }
+
+  setExpeditionMarker(visual,position,color){
+    visual.visible=true;visual.position.copy(position);
+    visual.userData.ring.material.color.set(color);
+    visual.userData.beam.material.color.set(color);
+    visual.userData.core.material.emissive.set(color);
+  }
+
+  beginExpeditionChoice(){
+    this.phase=PHASES.ESCALATION;this.expeditionStage='route';
+    const branches=this.expeditionPlan.branches.map(branch=>({...branch,position:this.getObjectivePoint(branch.entryPoint)}));
+    this.objective={type:'route-choice',title:'РАЗВИЛКА // ВЫБРАТЬ ПУТЬ',detail:'Голубой: Архив • фиолетовый: Резонанс. Удерживайте E у выбранного маркера.',duration:1.2,radius:3,progress:0,position:branches[0].position.clone(),choices:branches};
+    if(!this.expeditionChoiceVisual){this.expeditionChoiceVisual=makeObjectiveVisual();this.scene.add(this.expeditionChoiceVisual);}
+    this.setExpeditionMarker(this.objectiveVisual,branches[0].position,0x67f5ff);
+    this.setExpeditionMarker(this.expeditionChoiceVisual,branches[1].position,0xd66cff);
+    this.expeditionChoice=null;
+    this.expeditionAnnounce(this.objective.title,this.objective.detail);
+  }
+
+  updateExpeditionChoice(dt,input){
+    const objective=this.objective;
+    const player=this.player.position;
+    const candidate=objective.choices.filter(branch=>this.horizontalDistance(player,branch.position)<=objective.radius&&Math.abs(player.y-branch.position.y)<=2.6)
+      .sort((a,b)=>this.horizontalDistance(player,a.position)-this.horizontalDistance(player,b.position))[0];
+    if(!candidate||!input.isDown?.('interact')){
+      objective.progress=0;this.expeditionChoice=null;
+      this.eventBus?.emit?.('director:interact',candidate?{text:'E // '+candidate.name,active:false,progress:0}:null);
+      return;
+    }
+    if(this.expeditionChoice!==candidate.id){this.expeditionChoice=candidate.id;objective.progress=0;}
+    objective.progress=Math.min(1,objective.progress+dt/objective.duration);
+    this.eventBus?.emit?.('director:interact',{text:'ВЫБОР // '+candidate.name,active:true,progress:objective.progress});
+    if(objective.progress<1)return;
+    this.expeditionBranch=this.expeditionPlan.branches.find(branch=>branch.id===candidate.id);
+    objective.position.copy(candidate.position); // reward pulse at the actual chosen marker
+    this.completeObjective();
+  }
+
+  beginExpeditionTask(){
+    this.expeditionStage='task';this.phase=PHASES.ESCALATION;
+    const branch=this.expeditionBranch;
+    if(branch.task==='collect'){
+      this.beginCollectObjective(branch.points);
+      this.objective.title='АРХИВ // СОБРАТЬ ТРИ СИГНАЛА';
+    }else{
+      this.setObjective({type:'hold',title:'РЕЗОНАНС // УДЕРЖАТЬ УЗЕЛ',detail:'Оставайтесь внутри зоны синхронизации',duration:this.difficulty==='easy'?16:this.difficulty==='hard'?25:20,radius:4.2,position:this.getObjectivePoint(branch.points[0])});
+    }
+    this.expeditionAnnounce(this.objective.title,branch.description);
+  }
+
+  beginExpeditionGuardian(){
+    this.expeditionStage='guardian';this.phase=PHASES.HUNT;
+    const branch=this.expeditionBranch;
+    const position=this.getObjectivePoint(branch.guardianPoint);
+    const enemy=this.enemySystem.spawn(branch.guardian,position);
+    if(!enemy?.id){this.recordEligible=false;this.end(false,'Страж не появился');return;}
+    this.expeditionGuardianId=enemy.id;this.expeditionGuardianDefeated=false;
+    this.setObjective({type:'boss',title:'РЕЗОНАНС // '+(ENEMY_CONFIGS[branch.guardian]?.name??'СТРАЖ').toUpperCase(),detail:'Победите хранителя резонанса',duration:1,radius:5,position});
+    this.expeditionAnnounce(this.objective.title,this.objective.detail);
+  }
+
+  beginExpeditionExtraction(){
+    this.expeditionStage='extract';this.phase=PHASES.FINAL;
+    const branch=this.expeditionBranch;
+    const scale=this.difficulty==='easy'?.8:this.difficulty==='hard'?1.25:1;
+    this.setObjective({type:'extract',title:'ЭКСПЕДИЦИЯ // ЭВАКУАЦИЯ',detail:'Удерживайте открытый канал в зоне выхода',duration:branch.extractSeconds*scale,radius:4.5,position:this.getObjectivePoint(branch.extractionPoint)});
+    this.expeditionAnnounce(this.objective.title,'Маршрут '+branch.name+' подтверждён. Выход открыт.');
+  }
+
+  advanceExpedition(){
+    this.expeditionCompleted+=1;
+    if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;
+    switch(this.expeditionStage){
+      case 'survey': this.beginExpeditionChoice();break;
+      case 'route': this.beginExpeditionTask();break;
+      case 'task':
+        this.requestUpgrade('РЕСУРС ЭКСПЕДИЦИИ',()=>this.expeditionBranch?.guardian?this.beginExpeditionGuardian():this.beginExpeditionExtraction());
+        break;
+      case 'guardian': this.beginExpeditionExtraction();break;
+      case 'extract':
+        this.expeditionStage='complete';
+        this.stats.score+=this.expeditionBranch.reward;
+        this.end(true);break;
+    }
+  }
+
+  updateExpedition(dt,input){
+    if((this.player.health??1)<=0){this.end(false,this.player.lastDamageCause??'Критическое повреждение');return;}
+    if(this.matchTime>=this.maxDurationSeconds){this.matchTime=this.maxDurationSeconds;this.end(false,'Время экспедиции истекло');return;}
+    this.comboTimer-=dt;
+    if(this.comboTimer<=0&&this.combo>1)this.combo=1;
+    if(this.expeditionStage==='route')this.updateExpeditionChoice(dt,input);
+    else if(this.expeditionStage==='guardian'){
+      if(this.expeditionGuardianDefeated){this.objective.progress=1;this.completeObjective();}
+    }else this.updateObjective(dt,input);
+    if(!this.running||this.pendingUpgrade)return;
+    // Dedicated seeded encounter loop. No dependence on normal time gates.
+    const cap=this.expeditionStage==='survey'?4:this.expeditionStage==='route'?4:this.expeditionStage==='guardian'?5:7;
+    const pressure=this.expeditionPlan.pressure;
+    this.spawnTimer-=dt;
+    if(this.spawnTimer<=0&&(this.enemySystem.activeCount??0)<cap){
+      const roster=this.expeditionPlan.roster;
+      const type=roster[Math.floor(this.random()*roster.length)];
+      this.enemySystem.spawn(type);
+      this.spawnTimer=(this.expeditionStage==='survey'?5.8:4.2)-pressure*.35+this.random()*.8;
+    }
+    this.animateObjective(dt);
+    if(this.expeditionChoiceVisual?.visible){
+      const art=this.expeditionChoiceVisual.userData;
+      art.ring.rotation.z-=dt*.38;art.core.rotation.y+=dt*1.1;
+    }
+    this.refreshModeHUD(dt);
+  }
+
   getModeMetadata() {
-    return modeMetadata(this.modeInfo, {
+    return {...modeMetadata(this.modeInfo, {
       checkpointsCompleted: this.checkpointsCompleted, wave: this.wave, roundsCompleted: this.roundsCompleted, recordEligible: this.recordEligible,
-    });
+    }),...(this.expeditionPlan?{expedition:this.getExpeditionState(),expeditionBranch:this.expeditionBranch?.id??null,expeditionCompleted:this.expeditionCompleted}:{} )};
   }
 
   getPhaseLabel() {
     if (this.phase === PHASES.COMPLETE) return PHASE_LABELS[this.phase];
+    if(this.expeditionPlan)return this.objective?.title??this.modeInfo.title;
     if (challengeModes.has(this.modeInfo.mode)) return this.objective?.title ?? this.modeInfo.title;
     if (this.modeInfo.mode === 'survival') return `ВОЛНА ${this.wave} // ВЫЖИВАНИЕ`;
     return this.modeInfo.combat ? PHASE_LABELS[this.phase] : this.modeInfo.title;
@@ -602,6 +756,7 @@ export class RunDirector {
     this.objective = null;
     this.eventBus?.emit?.('director:interact', null);
 
+    if(this.expeditionPlan){this.advanceExpedition();return;}
     if (this.phase === PHASES.RECON) {
       this.requestUpgrade('ПЕРВАЯ АДАПТАЦИЯ', () => this.scheduleTransition(PHASES.ESCALATION));
     } else if (this.phase === PHASES.ESCALATION) {
@@ -717,8 +872,8 @@ export class RunDirector {
     this.eventBus?.emit?.('director:announcement', { title: 'ЭВАКУАЦИЯ ДОСТУПНА', detail: 'Оранжевый сектор // финальная синхронизация', duration: 3.2 });
   }
 
-  beginCollectObjective() {
-    const points = [this.getObjectivePoint(1), this.getObjectivePoint(2), this.getObjectivePoint(4)];
+  beginCollectObjective(indices = [1,2,4]) {
+    const points = indices.map(index=>this.getObjectivePoint(index));
     points.forEach((point, index) => {
       const fragment = this.fragments[index];
       fragment.position.copy(point).add(new THREE.Vector3(0, 0.8, 0));
@@ -847,7 +1002,7 @@ export class RunDirector {
 
   suspendRiftEvents(){this.riftEvents?.suspend();}
   resumeRiftEvents(){this.riftEvents?.resume();}
-  stopRiftEvents(){this.riftEvents?.stop();if(this.riftProfile)this.setAnomaly(null);}
+  stopRiftEvents(){this.riftEvents?.stop();if(this.riftProfile)this.setAnomaly(null);if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;}
 
   requestUpgrade(title, after = null) {
     if (this.pendingUpgrade) return;
@@ -935,7 +1090,8 @@ export class RunDirector {
       this.effects.spawnExplosion(event.position, 2.8, 0x67f5ff);
       this.enemySystem.damageInRadius(event.position, 2.8, blast, { source: 'upgrade', weapon: 'headshotExplosion' });
     }
-    if (event.elite && this.phase === PHASES.HUNT && this.objective?.type === 'boss') this.objective.progress = 1;
+    if(this.expeditionPlan&&event.id===this.expeditionGuardianId)this.expeditionGuardianDefeated=true;
+    if (!this.expeditionPlan && event.elite && this.phase === PHASES.HUNT && this.objective?.type === 'boss') this.objective.progress = 1;
     this.pushHUD(true);
   }
 
@@ -988,7 +1144,7 @@ export class RunDirector {
   }
 
   getShiftCountdown() {
-    if (!this.modeInfo.combat || challengeModes.has(this.modeInfo.mode)) return null;
+    if (!this.modeInfo.combat || this.expeditionPlan || challengeModes.has(this.modeInfo.mode)) return null;
     if (this.shift) return Math.max(0, this.shift.remaining);
     if (this.pendingTransition === PHASES.SHIFT) {
       return Math.max(0, this.getPhaseStart(PHASES.SHIFT) - this.matchTime);
@@ -1086,6 +1242,7 @@ export class RunDirector {
     this.phase = PHASES.COMPLETE;
     this.pendingTransition = null;
     this.objectiveVisual.visible = false;
+    if(this.expeditionChoiceVisual)this.expeditionChoiceVisual.visible=false;
     for (const fragment of this.fragments) fragment.visible = false;
     this.eventBus?.emit?.('director:interact', null);
     this.eventBus?.emit?.('director:ended', { victory, cause, stats: this.getStats() });
@@ -1095,7 +1252,7 @@ export class RunDirector {
     if (!this.objective) return;
     if (!this.modeInfo.campaignProgress) this.recordEligible = false;
     if (this.modeInfo.mode === 'trial' || this.customCourse) { this.advanceTrialCheckpoint(); return; }
-    if (this.modeInfo.mode === 'practice' || this.modeInfo.mode === 'survival' || challengeModes.has(this.modeInfo.mode)) return;
+    if (this.expeditionPlan||this.modeInfo.mode === 'practice' || this.modeInfo.mode === 'survival' || challengeModes.has(this.modeInfo.mode)) return;
     if (this.objective.type === 'survive') {
       this.matchTime = Math.min(this.objective.gateTime, this.maxDurationSeconds);
       if (this.matchTime >= this.maxDurationSeconds) this.end(false, 'Окно эвакуации закрыто');
@@ -1107,7 +1264,7 @@ export class RunDirector {
   }
 
   forceShift() {
-    if (challengeModes.has(this.modeInfo.mode)) { this.recordEligible = false; return; }
+    if (this.expeditionPlan||challengeModes.has(this.modeInfo.mode)) { this.recordEligible = false; return; }
     if (this.chapter) this.recordEligible = false;
     if (!this.shift) this.beginRealityShift(false);
     if (this.shift) this.shift.remaining = 0;
@@ -1137,6 +1294,11 @@ export class RunDirector {
     for (const unsubscribe of this.unsubscribers) unsubscribe?.();
     this.unsubscribers.length = 0;
     this.afterUpgrade = null;
+    if(this.expeditionChoiceVisual){
+      this.scene.remove(this.expeditionChoiceVisual);
+      this.expeditionChoiceVisual.traverse(object=>{object.geometry?.dispose?.();object.material?.dispose?.();});
+      this.expeditionChoiceVisual=null;
+    }
     this.scene.remove(this.objectiveVisual);
     this.objectiveVisual.traverse((object) => {
       object.geometry?.dispose?.();

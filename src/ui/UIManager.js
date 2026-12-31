@@ -1,3 +1,6 @@
+import { EvolutionView } from './EvolutionView.js';
+import { getContractState } from '../core/contracts.js';
+import { getAchievementCatalog } from '../core/runProgression.js';
 import { ArmoryView } from './ArmoryView.js';
 import { getArmoryState } from '../core/armoryEconomy.js';
 import { CLASS_DEFINITIONS, CLASS_ORDER, CLASS_SKILLS, classSkillBudget, normalizeClassLoadout } from '../configs/classConfigs.js';
@@ -48,6 +51,7 @@ const MAPS = Object.freeze({
 const RIFT_MAPS = Object.freeze(['night-district','iron-foundry','frost-station','orbital-rift']);
 
 const MODES = Object.freeze({
+  expedition: { label: 'Экспедиция', badge: 'EVOLUTION', description: 'Разведка, выбор маршрута и эвакуация с новым кодом операции.', glyph: '✧' },
   story: { label: 'Сюжет', badge: 'OVERDRIVE', description: 'Четыре главы, связанная история и финал.', glyph: '◈' },
   'boss-rush': { label: 'Арена боссов', badge: 'Боссы', description: 'Четыре последовательных испытания.', glyph: '✦' },
   endless: { label: 'Бесконечность', badge: 'Рекорд', description: 'Зачищайте всё более трудные волны без таймера.', glyph: '∞' },
@@ -283,13 +287,13 @@ export class UIManager {
     const difficultyButtons = Object.entries(DIFFICULTIES).map(([key, [label, detail]], index) =>
       `<button class="difficulty-option" type="button" data-action="difficulty" data-value="${key}" aria-pressed="${key === this.difficulty}"><span class="difficulty-marks" aria-hidden="true">${[0, 1, 2].map(n => `<i class="${n <= index ? 'is-filled' : ''}"></i>`).join('')}</span><b>${label}</b><small>${detail}</small></button>`).join('');
     const mapButtons = (ids) => ids.map(id => [id,MAPS[id]]).map(([id, map]) =>
-      `<button class="map-option" type="button" role="radio" data-action="map" data-value="${id}" aria-checked="${id === this.mapId}" tabindex="${id === this.mapId ? 0 : -1}"><span class="map-artbox">${mapGraphic(id)}<small class="map-code">${escapeHTML(map.code)}</small></span><b>${escapeHTML(map.label)}</b><span>${escapeHTML(map.detail)}</span></button>`).join('');
+      `<button class="map-option" type="button" role="radio" data-action="map" data-value="${id}" aria-checked="${id === this.mapId}" tabindex="${id === this.mapId ? 0 : -1}"><span class="map-artbox">${RIFT_MAPS.includes(id)?`<img class="sector-photo" src="./evolution-worlds/${id}.webp" alt="" decoding="async" loading="lazy">`:mapGraphic(id)}<small class="map-code">${escapeHTML(map.code)}</small></span><b>${escapeHTML(map.label)}</b><span>${escapeHTML(map.detail)}</span></button>`).join('');
     const modeButtons = Object.entries(MODES).filter(([id]) => id !== 'daily').map(([id, mode]) => `<button class="mode-option" type="button" data-action="mode" data-value="${id}" aria-pressed="${id === this.selectedMode}"><span class="mode-glyph" aria-hidden="true">${mode.glyph}</span><span class="mode-copy"><b>${id === 'tutorial' && tutorialCompleted ? 'Повторить обучение' : mode.label}</b><small>${mode.description}</small></span><span class="mode-badge">${mode.badge}</span></button>`).join('');
     const daily = this._dailyChallenge();
     this._showScreen(`<main class="menu-screen menu-screen--v2" aria-labelledby="main-menu-title">
       <div class="menu-wrap">
         <header class="menu-topbar"><div class="menu-wordmark" aria-label="Vector Null"><span class="brand-sign">V<span>//</span>N</span><span class="brand-title">Vector<span>//</span>Null<small>Командный центр</small></span></div><div class="menu-top-actions"><span class="system-status"><i></i><span>Локальный профиль</span></span><button class="armory-menu-button" type="button" data-action="armory" aria-label="Арсенал и баланс игровых монет"><span aria-hidden="true">◈</span><b>${formatInteger(armory.coins)}</b><small>АРСЕНАЛ</small></button><button class="icon-button" type="button" data-action="settings" aria-label="Настройки" title="Настройки">⚙</button><button class="icon-button" type="button" data-action="fullscreen" aria-label="Полноэкранный режим" title="Полный экран">⛶</button></div></header>
-        <section class="mission-banner"><div class="banner-copy"><span class="menu-kicker"><i></i> ARMORY // Коллекция обликов</span><h1 id="main-menu-title">Арсенал.<br><span>Твой стиль.</span></h1><p>Зарабатывайте монеты в боевых сеансах, открывайте новые облики или выбирайте их прямо в магазине. Сюжет и классы сохранены.</p></div><div class="banner-art">${gateGraphic()}</div><div class="banner-caption"><b>ARMORY</b><span>Облики и монеты</span></div></section>
+        <section class="mission-banner"><div class="banner-copy"><span class="menu-kicker"><i></i> EVOLUTION // НОВЫЙ ГОРИЗОНТ</span><h1 id="main-menu-title">За пределами.<br><span>Изведанного.</span></h1><p>Отправляйтесь в новые экспедиции, выбирайте свой путь и возвращайтесь с наградами. Каждый код операции — новый маршрут.</p><div class="evolution-banner-actions"><button type="button" class="button-compact" data-action="expeditions">К экспедициям →</button><button type="button" class="profile-link" data-action="contracts">Контракты</button></div></div><div class="banner-art evolution-banner-art"><img src="./evolution-worlds/night-district.webp" alt="" decoding="async" fetchpriority="high"></div><div class="banner-caption"><b>EVOLUTION</b><span>Операция 07</span></div></section>
         <p class="desktop-input-notice">FPS рассчитан на клавиатуру и мышь. На сенсорном экране доступна мастерская трасс.</p>
         <div class="menu-columns"><section class="menu-config">
           <div class="menu-section-heading"><div><span class="section-index">01</span><h2>Выберите режим</h2></div><span>Свой способ исследовать комплекс</span></div>
@@ -303,7 +307,7 @@ export class UIManager {
           <div class="difficulty-options" role="group" aria-label="Сложность">${difficultyButtons}</div>
         </section><aside class="menu-sidebar" aria-label="Настройки сеанса и профиль">
           <section class="mission-summary"><span class="menu-kicker"><i></i> План сеанса</span><h2 data-mode-selection>${escapeHTML(MODE_LABEL(this.selectedMode))}</h2><p data-mode-description>${escapeHTML(MODES[this.selectedMode].description)}</p><dl class="session-details"><div><dt>Полигон</dt><dd data-map-selection>${escapeHTML(selectedMap.label)}</dd></div><div><dt>Сложность</dt><dd data-difficulty-selection>${escapeHTML(DIFFICULTIES[this.difficulty][0])}</dd></div><div data-scenario-row><dt>Вариант</dt><dd>Случайный</dd></div></dl><button class="launch-button" type="button" data-action="start" autofocus><span data-launch-text>Начать сеанс</span><b aria-hidden="true">→</b></button><p class="launch-note" data-mode-note>Режим, полигон и сложность применятся при запуске.</p></section>
-          <section class="armory-menu-card"><span class="menu-kicker"><i></i> КОЛЛЕКЦИЯ</span><h3>${armory.owned.length} / ${armory.items.length} обликов</h3><div class="armory-menu-progress"><i style="width:${armory.items.length?armory.owned.length/armory.items.length*100:0}%"></i></div><p>Кейс за ${armory.casePrice} монет, без повторов.</p><button class="profile-link" data-action="armory">Открыть арсенал <span>→</span></button></section>
+          <section class="armory-menu-card"><span class="menu-kicker"><i></i> КОЛЛЕКЦИЯ</span><h3>${armory.owned.length} / ${armory.items.length} обликов</h3><div class="armory-menu-progress"><i style="width:${armory.items.length?armory.owned.length/armory.items.length*100:0}%"></i></div><p>Кейс за ${armory.casePrice} монет, без повторов. Эксклюзивы за контракты.</p><button class="profile-link" data-action="armory">Открыть арсенал <span>→</span></button></section>
           <section class="daily-card"><span class="daily-card__mark" aria-hidden="true">✳</span><div><span>Дневное задание · UTC</span><h3>${escapeHTML(daily.date)}</h3><p>${escapeHTML(daily.details)}</p></div><button type="button" data-action="mode" data-value="daily" aria-pressed="${this.selectedMode === 'daily'}" class="daily-button">Выбрать задание <span>→</span></button></section>
           <section class="profile-card profile-card--v2" aria-label="Профиль оператора"><div class="profile-card__header"><span>Профиль оператора</span><b>VN-${escapeHTML(String(this.profile?.id ?? '071').slice(-3).toUpperCase())}</b></div><div class="profile-summary"><div class="level-orbit"><span>${formatInteger(progression.level ?? this.profile?.level ?? 1)}</span><small>уровень</small></div><dl class="profile-metrics"><div><dt>Успешные сеансы</dt><dd>${formatInteger(stats.wins)}</dd></div><div><dt>Лучший счёт</dt><dd>${formatInteger(stats.bestScore)}</dd></div></dl></div>${this._selectedBadgeNames().length ? `<div class="profile-badges">${this._selectedBadgeNames().map(name => `<span>${escapeHTML(name)}</span>`).join('')}</div>` : ''}<button class="profile-link" type="button" data-action="progression">Прогресс и облик <span>→</span></button></section>
         </aside></div>
@@ -348,7 +352,7 @@ export class UIManager {
     text('[data-mode-description]', mode.description);
     text('[data-map-selection]', story ? 'По сюжету' : locked ? daily.map ?? 'Задание дня' : MAPS[this.mapId]?.label ?? MAPS['null-grid'].label);
     text('[data-difficulty-selection]', locked ? daily.difficulty ?? 'Фиксированная' : DIFFICULTIES[this.difficulty]?.[0] ?? DIFFICULTIES.normal[0]);
-    text('[data-launch-text]', ({ story: 'Выбрать главу', 'boss-rush': 'Начать арену', endless: 'Начать бесконечность', daily: 'Начать задание дня', tutorial: 'Начать обучение', practice: 'Начать практику', trial: 'Начать испытание', survival: 'Начать выживание' })[this.selectedMode] ?? 'Начать сеанс');
+    text('[data-launch-text]', ({ expedition: 'Подготовить экспедицию', story: 'Выбрать главу', 'boss-rush': 'Начать арену', endless: 'Начать бесконечность', daily: 'Начать задание дня', tutorial: 'Начать обучение', practice: 'Начать практику', trial: 'Начать испытание', survival: 'Начать выживание' })[this.selectedMode] ?? 'Начать сеанс');
     text('[data-mode-note]', locked ? 'Карта и сложность зафиксированы для задания дня.' : 'Режим, полигон и сложность применятся при запуске.');
     const note = this.screen.querySelector('[data-mode-note]'); if (note) note.hidden = !locked;
     const scenario = this.screen.querySelector('[data-scenario-row]');
@@ -358,6 +362,7 @@ export class UIManager {
   _startSelection(mode = this.selectedMode ?? 'run') {
     const selected = Object.hasOwn(MODES, mode) ? mode : 'run';
     if (selected === 'story') { this.showCampaign(); return; }
+    if (selected === 'expedition') { this.showEvolution('expeditions'); return; }
     const daily = selected === 'daily' ? this.profile?.dailyChallenge : null;
     const mapId = daily?.mapId && MAPS[daily.mapId] ? daily.mapId : this.mapId;
     const difficulty = daily?.difficulty && Object.hasOwn(DIFFICULTIES, daily.difficulty) ? daily.difficulty : this.difficulty;
@@ -417,6 +422,7 @@ export class UIManager {
     this._setText('mode-label', info.modeLabel ?? info.label ?? MODE_LABEL(mode));
     const details = [];
     if (info.chapterTitle) details.push(info.chapterTitle);
+    if(mode==='expedition'&&info.expedition){const e=info.expedition;details.push(`Этап ${formatInteger(e.completed)}/${formatInteger(e.total)}`);if(e.branch)details.push(e.branch==='archive'?'Архив':'Резонанс');}
     if (info.scenarioName) details.push(info.scenarioName);
     if (info.dailyDate && mode === 'daily') details.push(info.dailyDate + ' UTC');
     if (mode === 'trial' && Number.isFinite(Number(info.checkpointCount)) && Number(info.checkpointCount) > 0) details.push(`Точки: ${formatInteger(info.checkpointsCompleted)}/${formatInteger(info.checkpointCount)}`);
@@ -662,10 +668,11 @@ export class UIManager {
     const primaryLabel = mode === 'trial' ? 'Время испытания' : mode === 'survival' ? 'Счёт выживания' : 'Итоговый результат';
     const primaryValue = mode === 'trial' ? formatDuration(stats.duration ?? stats.time) : formatInteger(stats.score);
     const detail = [];
-    if (stats.scenarioName ?? this.modeInfo?.scenarioName) detail.push(stats.scenarioName ?? this.modeInfo.scenarioName);
+    if (mode!=='expedition'&&(stats.scenarioName ?? this.modeInfo?.scenarioName)) detail.push(stats.scenarioName ?? this.modeInfo.scenarioName);
     if (mode === 'daily' && (stats.dailyDate ?? this.modeInfo?.dailyDate)) detail.push((stats.dailyDate ?? this.modeInfo.dailyDate) + ' UTC');
     if (stats.mapId ?? this.modeInfo?.mapId) detail.push(MAPS[stats.mapId ?? this.modeInfo.mapId]?.label ?? '');
     const extraMetrics = [];
+    if(mode==='expedition'){const branch=stats.expeditionBranch??stats.expedition?.branch;detail.push(branch==='archive'?'Архив':branch==='resonance'?'Резонанс':'Маршрут не выбран','Код '+String(stats.expeditionSeed??stats.seed??this.modeInfo?.seed??''));extraMetrics.push(metric('Этапы экспедиции',formatInteger(stats.expeditionCompleted??stats.expedition?.completed)+'/'+formatInteger(branch==='resonance'?5:4)));}
     if(Number.isFinite(stats.coinsAwarded))extraMetrics.push(metric('Монеты за сеанс','+'+formatInteger(stats.coinsAwarded)));
     if (mode === 'trial' && Number(stats.checkpointCount) > 0) extraMetrics.push(metric('Контрольные точки', `${formatInteger(stats.checkpointsCompleted)}/${formatInteger(stats.checkpointCount)}`));
     if (['survival','endless','boss-rush'].includes(mode) && Number.isFinite(Number(stats.wave))) extraMetrics.push(metric('Достигнута волна', formatInteger(stats.wave)));
@@ -676,9 +683,10 @@ export class UIManager {
     if (['boss-rush','endless'].includes(mode)) extraMetrics.push(metric('Завершено раундов', formatInteger(stats.roundsCompleted)));
     this._showScreen(`<main class="results-screen results-screen--v2 results-screen--${victory ? 'victory' : 'defeat'}" aria-labelledby="results-title"><div class="results-sigil" aria-hidden="true"><i></i><i></i><i></i></div><section class="results-panel">
       <header class="results-header"><span class="result-status"><i></i>${stats.newBest ? 'Новый личный рекорд' : victory ? 'Протокол выполнен' : 'Сеанс завершён'}</span><h1 id="results-title">${victory ? 'Успешное завершение' : 'Сеанс прерван'}</h1><p class="result-mode">${escapeHTML(modeName)}</p><p>${escapeHTML(detail.filter(Boolean).join(' · ') || (victory ? 'Результаты сеанса получены.' : 'Сводка текущего сеанса.'))}</p></header>
-      <div class="result-score"><span>${primaryLabel}</span><strong>${primaryValue}</strong><small>+${formatInteger(stats.xp ?? stats.xpEarned)} XP</small></div>
+      <div class="result-score"><span>${primaryLabel}</span><strong>${primaryValue}</strong><small>${mode==='expedition'?'ОТДЕЛЬНЫЙ РЕКОРД':`+${formatInteger(stats.xp ?? stats.xpEarned)} XP`}</small></div>
       <dl class="results-grid">${metric('Время прохождения', formatDuration(stats.duration ?? stats.time))}${metric('Ликвидации', formatInteger(stats.kills))}${metric('Точность', `${clamp(accuracy, 0, 100).toFixed(1)}%`)}${metric('Получено урона', formatInteger(stats.damageTaken))}${metric('Лучшая серия', `×${Math.max(1, finite(stats.bestCombo, 1)).toFixed(finite(stats.bestCombo, 1) % 1 ? 1 : 0)}`)}${metric('Лучший стиль', escapeHTML(stats.bestStyleRank ?? 'D'))}${metric('Очки стиля', formatInteger(stats.styleScore))}${metric('Overdrive', `${formatInteger(stats.overdriveActivations)} запусков / ${finite(stats.overdriveTime).toFixed(1)} с`)}${extraMetrics.join('')}</dl>
       <section class="result-upgrades"><h2>Модули сеанса</h2><div>${upgrades.length ? upgrades.map((upgrade) => `<span>${escapeHTML(upgrade.name ?? upgrade.title ?? upgrade)}</span>`).join('') : '<span class="is-muted">Модули не установлены</span>'}</div></section>
+      ${Array.isArray(stats.contractsAwarded)&&stats.contractsAwarded.length?`<section class="result-upgrades"><h2>Награды контрактов</h2><div>${stats.contractsAwarded.map(a=>`<span>${escapeHTML(a.name??a.id??'Контракт завершён')}</span>`).join('')}</div></section>`:''}
       <div class="results-actions">${storyChapter && victory ? `<p class="story-result">${escapeHTML(storyChapter.dialogue.complete.speaker)}: ${escapeHTML(storyChapter.dialogue.complete.text)}</p>` : ''}${nextUnlocked ? `<button class="launch-button" type="button" data-action="campaign-chapter" data-value="${escapeHTML(nextChapter.id)}"><span>Следующая глава</span><b>→</b></button>` : ''}<button class="launch-button" type="button" data-action="restart" autofocus><span>Повторить режим</span><b aria-hidden="true">→</b></button><button class="profile-link" type="button" data-action="armory">Арсенал и монеты</button><button class="profile-link" type="button" data-action="menu">В главное меню</button></div>
     </section></main>`, 'results');
   }
@@ -857,7 +865,12 @@ export class UIManager {
         ['sentinel','Сентинел','Щитовой робот'],
         ['skitter','Скиттер','Быстрый фазовый робот'],
       ] },
-      { title:'04 / Хранители миров', cards:[
+      { title:'04 / EVOLUTION · Роли экспедиции', cards:[
+        ['relay','Релейный робот','Поддержка · восстанавливает щиты'],
+        ['prism-scout','Призматический разведчик','Сканирует и предупреждает союзников'],
+        ['bulwark','Бастион','Защищает ближайших роботов'],
+      ] },
+      { title:'05 / Хранители миров', cards:[
         ['night-overseer','Ночной надзиратель','Night District'],
         ['foundry-titan','Титан литейной','Iron Foundry'],
         ['frost-archon','Ледяной архонт','Frost Station'],
@@ -865,7 +878,7 @@ export class UIManager {
       ] },
     ];
     const sections=groups.map(group=>`<section class="atlas-section"><h2>${group.title}</h2><div class="atlas-grid">${group.cards.map(([id,name,detail])=>`<article class="atlas-card"><img src="./model-gallery/${id}.webp" width="760" height="460" loading="lazy" decoding="async" alt="3D-модель: ${name}"><div><strong>${name}</strong><small>${detail}</small></div></article>`).join('')}</div></section>`).join('');
-    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="atlas-title"><article class="archive-panel atlas-panel"><header class="settings-header"><div><p class="eyebrow">RIFTWORLDS // VISUAL ARCHIVE</p><h1 id="atlas-title">Атлас комплекса</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content atlas-content"><div class="atlas-intro"><span class="menu-kicker"><i></i> V/N · Коллекция моделей</span><p>Настоящие рендеры 3D-объектов из игры. Откройте сеанс, чтобы увидеть их в действии на преобразованных полигонах.</p></div>${sections}</div><footer class="settings-footer"><span>Визуальный архив · Без изменения прогресса</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'model-gallery');
+    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="atlas-title"><article class="archive-panel atlas-panel"><header class="settings-header"><div><p class="eyebrow">EVOLUTION // VISUAL ARCHIVE</p><h1 id="atlas-title">Атлас комплекса</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content atlas-content"><div class="atlas-intro"><span class="menu-kicker"><i></i> V/N · Коллекция моделей</span><p>Настоящие рендеры 3D-объектов из игры. Откройте сеанс, чтобы увидеть их в действии на преобразованных полигонах.</p></div>${sections}</div><footer class="settings-footer"><span>Визуальный архив · Без изменения прогресса</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'model-gallery');
   }
 
   _renderOverdriveHUD(state) {
@@ -912,7 +925,23 @@ export class UIManager {
       const req=skill.requires?CLASS_SKILLS.find(x=>x.id===skill.requires)?.name:null;
       return `<button class="operator-skill ${active?'is-selected':''}" data-action="skill-toggle" data-value="${skill.id}" aria-pressed="${active}" ${active||possible?'':'disabled'}><span>${active?'✓':'◇'} УРОВЕНЬ ${skill.level}</span><h3>${escapeHTML(skill.name)}</h3><p>${escapeHTML(skill.description)}</p><small>${req?'Требуется: '+escapeHTML(req):'1 очко навыка'}</small></button>`;
     }).join('');
-    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="classes-title"><article class="archive-panel story-panel"><header class="settings-header"><div><p class="eyebrow">OVERDRIVE // OPERATOR LAB</p><h1 id="classes-title">Классы оператора</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><div class="story-intro"><h2>Выберите характер игры.</h2><p>Классы действуют в сюжете и тренировке на RIFT-картах. Обычные рекорды, дневные задания и соревнования сохраняют прежние правила.</p><p>Клавиша способности: <kbd>${escapeHTML(humanKey(getPath(this.settings,'controls.bindings.classAbility','KeyV')))}</kbd>.</p></div><div class="operator-class-grid">${cards}</div><section class="progression-group"><h3>Дерево навыков · ${current.skillIds.length}/${points} очков</h3><p>Уровень оператора ${level}: первое очко на 2-м, второе на 4-м. Выбор можно изменить между сеансами.</p><div class="operator-skill-grid">${tree}</div></section></div><footer class="settings-footer"><span>Изменения сохраняются в локальном профиле</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'classes');
+    this._showScreen(`<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="classes-title"><article class="archive-panel story-panel"><header class="settings-header"><div><p class="eyebrow">OVERDRIVE // OPERATOR LAB</p><h1 id="classes-title">Классы оператора</h1></div><button class="close-button" data-action="back" aria-label="Закрыть">×</button></header><div class="archive-content"><div class="story-intro"><h2>Выберите характер игры.</h2><p>Классы действуют в сюжете, экспедициях и тренировке на RIFT-картах. Обычные рекорды, дневные задания и соревнования сохраняют прежние правила.</p><p>Клавиша способности: <kbd>${escapeHTML(humanKey(getPath(this.settings,'controls.bindings.classAbility','KeyV')))}</kbd>.</p></div><div class="operator-class-grid">${cards}</div><section class="progression-group"><h3>Дерево навыков · ${current.skillIds.length}/${points} очков</h3><p>Уровень оператора ${level}: первое очко на 2-м, второе на 4-м. Выбор можно изменить между сеансами.</p><div class="operator-skill-grid">${tree}</div></section></div><footer class="settings-footer"><span>Изменения сохраняются в локальном профиле</span><button class="button-compact" data-action="back">Назад</button></footer></article></section>`,'classes');
+  }
+
+  showEvolution(tab='expeditions') {
+    this._ensureInit();this._hideHud();this.returnView='main-menu';
+    this.evolutionView ??= new EvolutionView({
+      onAction:payload=>{if(payload?.action==='expedition-start')this._emit('ui:start',payload);},
+      onBack:()=>this._returnFromSubview(),
+    });
+    this.evolutionView.setData({
+      contractState:this.saveManager?.getContractState?.()??getContractState(this.profile??{}),
+      achievementState:this.profile?.achievementsCatalog??getAchievementCatalog(this.profile??{}),
+    });
+    this.evolutionView.setTab(tab);
+    if(tab==='expeditions')this.evolutionView.setSelection({mapId:this.mapId,difficulty:this.difficulty});
+    this._showScreen(this.evolutionView.markup(),'evolution');
+    this.evolutionView.bind(this.screen);
   }
 
   showArmory() {
@@ -1160,7 +1189,7 @@ export class UIManager {
       const date = new Date(record.at);
       return Number.isFinite(date.valueOf()) ? new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'UTC' }).format(date) : '—';
     };
-    const records = ['normal', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless'].map(mode => {
+    const records = ['normal', 'trial', 'survival', 'daily', 'story', 'boss-rush', 'endless', 'expedition'].map(mode => {
       const record = bests[mode];
       const bestDuration = view.modeStats?.[mode]?.bestDuration;
       const duration = Number(bestDuration) > 0 ? bestDuration : mode === 'trial' && record?.victory && Number(record.duration) > 0 ? record.duration : null;
@@ -1308,6 +1337,7 @@ export class UIManager {
     else if (action === 'map') this._selectMap(trigger.dataset.value);
     else if (action === 'armory') {if(this.activeView==='results')this._emit('ui:armory-open');else this.showArmory();}
     else if (action === 'campaign') this.showCampaign();
+    else if (action === 'expeditions' || action === 'contracts') this.showEvolution(action);
     else if (action === 'campaign-chapter') this.showStoryBriefing(trigger.dataset.value);
     else if (action === 'story-launch') {
       const chapter = getCampaignChapter(trigger.dataset.value);
@@ -1397,7 +1427,7 @@ export class UIManager {
       return;
     }
     if (event.key !== 'Escape' || this.bindingCapture) return;
-    if (['settings', 'statistics', 'achievements', 'controls', 'track', 'progression', 'model-gallery', 'campaign', 'story-briefing', 'classes', 'level-editor', 'armory'].includes(this.activeView)) {
+    if (['settings', 'statistics', 'achievements', 'controls', 'track', 'progression', 'model-gallery', 'campaign', 'story-briefing', 'classes', 'level-editor', 'armory', 'evolution'].includes(this.activeView)) {
       event.preventDefault();
       event.stopPropagation();
       this._returnFromSubview();

@@ -19,3 +19,19 @@ export const SKIN_CATALOG = Object.freeze([
 ]);
 export const SKIN_BY_ID = Object.freeze(Object.fromEntries(SKIN_CATALOG.map(skin=>[skin.id,skin])));
 export const DEFAULT_WEAPON_SKIN = 'default';
+
+// Contract-exclusive finishes never participate in the coin shop or cases.
+const reward=(id,name,color,plate,dark,accent,pattern,patternColor,roughness,metalness,description,source)=>Object.freeze({
+  ...finish(id,name,'legendary',null,color,plate,dark,accent,pattern,patternColor,roughness,metalness,description),exclusive:true,source,
+});
+export const CONTRACT_SKIN_CATALOG = Object.freeze([
+ reward('contract-daybreak','Рассвет дозора','#805238','#ffc877','#372b42','#ffdfb4',13,'#fff0ac',.33,.53,'Тёплый янтарь и узор восходящего солнца.','3 ежедневные печати'),
+ reward('contract-starpulse','Звёздный импульс','#23346e','#7c9de9','#161b42','#b4dbff',14,'#e0f6ff',.26,.62,'Глубокий синий, созвездия и ледяной свет.','10 ежедневных печатей'),
+ reward('contract-eternal','Вечная вахта','#2f4238','#acdca1','#152923','#c4ffad',15,'#dafbc3',.31,.68,'Зелёный композит с волнами защитного поля.','25 ежедневных печатей'),
+ reward('contract-vanguard','Авангард','#47384f','#d59cb9','#292039','#ffa4da',16,'#fbd2ec',.29,.62,'Сливовый металл и фрактальные знаки дозора.','120 подтверждённых противников'),
+ reward('contract-crown','Корона Стража','#3e475d','#efddaf','#1e2537','#fff6c1',17,'#eed699',.25,.78,'Сталь, золотые венцы и ромбовидная гравировка.','5 побед в подтверждённых боях'),
+ reward('contract-strider','Хроника разлома','#523b3b','#be9472','#24212e','#eea894',18,'#f8cba6',.4,.51,'Бронза с геометрической летописью.','15 подтверждённых боёв'),
+ reward('contract-atlas','Атлас','#24515f','#89d1d9','#142e45','#8cf9f0',19,'#c6fce9',.27,.62,'Бирюзовый титан и картографические линии.','5 разных боевых режимов'),
+]);
+export const ALL_SKIN_CATALOG = Object.freeze([...SKIN_CATALOG,...CONTRACT_SKIN_CATALOG]);
+export const ALL_SKIN_BY_ID = Object.freeze(Object.fromEntries(ALL_SKIN_CATALOG.map(skin=>[skin.id,skin])));

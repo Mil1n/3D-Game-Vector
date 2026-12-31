@@ -27,9 +27,17 @@ test('purchase does not mutate coins while waiting and unavailable case is disab
  const s=getArmoryState(profile()), view=new ArmoryView({state:s,onAction:()=>undefined});
  view.perform('purchase','carbon-vein');assert.equal(view.state.coins,400);view.complete({ok:false,reason:'insufficient-coins',state:s});assert.equal(view.state.coins,400);assert.match(view.markup(),/Недостаточно монет/);
  const poor=new ArmoryView({state:getArmoryState({})});poor.tab='case';assert.equal(poor.perform('open'),false);assert.match(poor.markup(),/Не хватает монет · 50/);
- const complete={...s,collectionComplete:true,caseOdds:[]};poor.setState(complete);assert.equal(poor.perform('open'),false);assert.match(poor.markup(),/Коллекция собрана/);
+ const complete={...s,collectionComplete:true,caseOdds:[]};poor.setState(complete);assert.equal(poor.perform('open'),false);assert.match(poor.markup(),/Все облики кейса собраны/);
 });
 test('unsafe text and asset ids are escaped and cannot create executable markup',()=>{
  const view=new ArmoryView({state:{coins:100,items:[{id:'"><script>',name:'<img onerror=alert(1)>',rarity:'legendary',color:'red;url(foo)',price:60,description:'<script>'}],equipped:{},caseOdds:[]}});
  const html=view.markup();assert.match(html,/&lt;img onerror/);assert.doesNotMatch(html,/<script>|<img onerror|url\(foo\)/);assert.doesNotMatch(html,/skin-gallery\//);
+});
+test('contract rewards have own catalog and unlock requirements, not purchase or case actions',()=>{
+ const state=getArmoryState(profile()),view=new ArmoryView({state,onAction:()=>{throw Error('must not emit purchase');}});
+ assert.equal(state.items.filter(x=>x.exclusive).length,7);
+ const shop=view.markup();assert.doesNotMatch(shop,/data-armory-id="contract-/);assert.match(shop,/За контракты <b>0 \/ 7/);
+ view.tab='rewards';const rewards=view.markup();assert.match(rewards,/3 ежедневные печати/);assert.match(rewards,/НАГРАДА ЗА КОНТРАКТ/);assert.doesNotMatch(rewards,/data-armory-action="purchase"/);assert.equal(view.perform('purchase','contract-daybreak'),false);
+ view.tab='case';assert.match(view.markup(),/точно 1\/12/);assert.doesNotMatch(view.markup(),/Рассвет дозора/);
+ const owned=getArmoryState({progression:{armory:{contracts:{seals:3}}}});view.setState(owned);view.tab='rewards';assert.match(view.markup(),/data-armory-action="equip" data-armory-id="contract-daybreak"/);
 });

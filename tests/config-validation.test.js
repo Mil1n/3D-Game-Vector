@@ -86,7 +86,7 @@ test('all five weapon configs expose the WeaponSystem contract', () => {
 });
 
 test('enemy configs cover ranged, flanker and elite roles', () => {
-  assert.deepEqual(Object.keys(ENEMY_CONFIGS), ['trooper', 'hunter', 'warden', 'sentinel', 'skitter', 'night-overseer', 'foundry-titan', 'frost-archon', 'orbital-leviathan']);
+  assert.deepEqual(Object.keys(ENEMY_CONFIGS), ['trooper', 'hunter', 'warden', 'sentinel', 'skitter', 'relay', 'prism-scout', 'bulwark', 'night-overseer', 'foundry-titan', 'frost-archon', 'orbital-leviathan']);
   for (const [id, enemy] of Object.entries(ENEMY_CONFIGS)) {
     assert.equal(enemy.id, id);
     for (const field of ['health', 'speed', 'sightRange', 'damage', 'attackCooldown', 'spawnCost', 'score']) {

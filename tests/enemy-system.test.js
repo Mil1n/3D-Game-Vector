@@ -722,3 +722,69 @@ test('RIFT boss fields are scoped to their supporting deck and kill events repor
   system.kill(boss);
   assert.ok(events.some(e=>e.type==='enemy:killed'&&e.payload.elite&&e.payload.wallRunning&&e.payload.type==='frost-archon'));
 });
+
+test('EXPEDITION support roles repair only existing shields and consume limited charges, with interruptible windup',()=>{
+  const {system,player}=createEnemies({arena:createSurfaceArena()});
+  system.setExpeditionAI(true);
+  const relay=system.spawn('relay',new THREE.Vector3(0,0,4));
+  const sentinel=system.spawn('sentinel',new THREE.Vector3(2,0,4));
+  const trooper=system.spawn('trooper',new THREE.Vector3(3,0,4));
+  sentinel.shield=10; relay.abilityCooldown=0;
+  assert.ok(system.thinkExpeditionSupport(relay,8,true));
+  assert.equal(relay.pendingAttack.kind,'repair');
+  system.damage(relay,22); assert.equal(relay.pendingAttack,null);
+  assert.equal(sentinel.shield,10); assert.equal(relay.abilityCharges,3);
+  relay.abilityCooldown=0;assert.ok(system.thinkExpeditionSupport(relay,8,true));
+  system.updateAttack(relay,relay.pendingAttack.duration+.1);
+  assert.equal(sentinel.shield,42);assert.equal(trooper.shield,0);assert.equal(relay.abilityCharges,2);
+  assert.ok(relay.abilityCooldown>0);
+  system.dispose();
+});
+
+test('EXPEDITION guardian applies a bounded ward to two allies only, and source destruction removes its protection',()=>{
+  const {system}=createEnemies({arena:createSurfaceArena()});system.setExpeditionAI(true);
+  const guardian=system.spawn('bulwark',new THREE.Vector3(0,0,3));
+  const allies=[2,3,4].map(x=>system.spawn('trooper',new THREE.Vector3(x,0,4)));
+  guardian.abilityCooldown=0;assert.ok(system.thinkExpeditionSupport(guardian,8,true));
+  system.updateAttack(guardian,1.3);
+  assert.equal(allies.filter(a=>a.wardRemaining>0).length,2);
+  assert.equal(guardian.wardRemaining,0);
+  const protectedAlly=allies[0]; const initial=protectedAlly.health;
+  updateEnemyVisual(protectedAlly,.016);assert.equal(protectedAlly.root.userData.visualParts.evolutionIndicator.visible,true);
+  system.damage(protectedAlly,10);assert.equal(protectedAlly.health,initial-8);
+  system.kill(guardian);system.damage(protectedAlly,10);assert.equal(protectedAlly.health,initial-18);
+  system.dispose();
+});
+
+test('EXPEDITION scout broadcasts only a currently visible game position; no information through occlusion',()=>{
+  const arena=createSurfaceArena(); const {system,player}=createEnemies({arena});system.setExpeditionAI(true);
+  const scout=system.spawn('prism-scout',new THREE.Vector3(0,0,4));
+  const ally=system.spawn('trooper',new THREE.Vector3(3,0,4));
+  scout.abilityCooldown=0;assert.ok(system.thinkExpeditionSupport(scout,8,true));
+  arena.hasLineOfSight=()=>false;system.updateAttack(scout,1);
+  assert.notDeepEqual(ally.lastKnown.toArray(),player.position.toArray());assert.equal(scout.abilityCharges,5);
+  arena.hasLineOfSight=()=>true;scout.abilityCooldown=0;
+  assert.ok(system.thinkExpeditionSupport(scout,8,true));system.updateAttack(scout,1);
+  assert.deepEqual(ally.lastKnown.toArray(),player.position.toArray());assert.equal(ally.state,'investigate');assert.equal(scout.abilityCharges,4);
+  system.dispose();
+});
+
+test('EXPEDITION boss breach locks its existing warning to a deck and has readable cancellable, vulnerable recovery',()=>{
+  const {system,player}=createEnemies({arena:createSurfaceArena()});system.setExpeditionAI(true);
+  const boss=system.spawn('night-overseer',new THREE.Vector3(0,0,4));boss.elitePhase=3;
+  boss.shield=0;assert.ok(system.beginExpeditionBreach(boss));
+  const warning=boss.pendingAttack.warning;const locked=warning.mesh.position.clone();
+  player.position.x+=10;system.updateHazards(.8);assert.ok(warning.active);assert.equal(warning.armed,false);assert.deepEqual(warning.mesh.position.toArray(),locked.toArray());
+  const previous=boss.health;system.damage(boss,95);assert.equal(boss.pendingAttack,null);assert.equal(warning.active,false);assert.ok(boss.exposedFor>0);assert.ok(boss.health<previous-95);
+  boss.exposedFor=0;assert.ok(system.beginExpeditionBreach(boss));const valid=boss.pendingAttack.warning;system.updateAttack(boss,1.6);assert.ok(valid.armed);assert.ok(boss.exposedFor>1);
+  updateEnemyVisual(boss,.016);assert.ok(boss.root.userData.visualParts.evolutionIndicator.visible);
+  system.dispose();
+});
+
+test('EXPEDITION AI resets off and is not active in classic runs; novel skins/rigs preserve hit meshes',()=>{
+  const {system}=createEnemies({arena:createSurfaceArena()});
+  const warden=system.spawn('warden',new THREE.Vector3(0,0,4));assert.equal(warden.root.userData.visualParts.evolutionIndicator,undefined);
+  system.setExpeditionAI(true);const roots=['relay','prism-scout','bulwark'].map(id=>system.spawn(id,new THREE.Vector3(0,0,4)));
+  for(const enemy of roots){assert.ok(enemy.hitMeshes.length>0);assert.ok(enemy.root.userData.visualParts.evolutionIndicator);}
+  system.reset();assert.equal(system.expeditionAI,false);assert.equal(system.enemies.length,0);system.dispose();
+});

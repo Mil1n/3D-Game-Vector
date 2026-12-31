@@ -57,7 +57,7 @@ export const DIFFICULTY_CONFIGS = deepFreeze({
 export const GAME_CONFIG = deepFreeze({
   id: 'vector-null',
   title: 'VECTOR//NULL',
-  version: '0.6.0',
+  version: '0.7.0',
   defaultDifficulty: 'normal',
   difficulties: DIFFICULTY_CONFIGS,
   fixedTimeStep: 1 / 60,

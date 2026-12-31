@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { enemyArchetype } from '../configs/enemyConfigs.js';
+import { enemyArchetype, isEliteEnemy } from '../configs/enemyConfigs.js';
 import { sculptedBox, tintGeometry, cosmeticMesh, armouredTorso, robotHelmet, batchCosmeticChildren } from '../visuals/modelArt.js';
 
 const FALLBACK_COLORS = Object.freeze({
@@ -374,6 +374,9 @@ function applyRiftArt(config, root, parts, m, builder) {
     foundry:[0x693b29,0xb87d4c],
     frost:[0x2a6478,0xc0e1e9],
     orbital:[0x342c53,0xa9a5d5],
+    relay:[0x254842,0x88cdb7],
+    prism:[0x243761,0xa3b9dd],
+    bulwark:[0x604324,0xb6a375],
   };
   m.armor.color.setHex(palettes[visual][0]);m.armorLight.color.setHex(palettes[visual][1]);
   const torus=(parent,radius,tube,pos,rotation,arc=Math.PI*2)=>cosmeticMesh(parent,tintGeometry(new THREE.TorusGeometry(radius,tube,5,20,arc)),m.glow,'ART_rift-ring',pos,rotation);
@@ -392,6 +395,28 @@ function applyRiftArt(config, root, parts, m, builder) {
       jewel(root,.12,[side*.32,1.36,.3],m.glow,[1,.38,.7],'ART_skitter-sensor');
     }
     plate(root,[.53,.18,.48],[0,1.18,-.22],m.armorLight,[-.14,0,0],'ART_skitter-carapace');
+  }else if(visual==='relay'){
+    root.scale.set(.85,1.02,.92);
+    torus(root,.39,.034,[0,2.13,-.04],[Math.PI*.5,0,0]);
+    jewel(root,.14,[0,2.17,-.04],m.glow,[.7,1.6,.7],'ART_relay-antenna');
+    for(const side of [-1,1]){
+      plate(root,[.20,.52,.24],[side*.48,1.37,-.21],m.armorLight,[0,0,side*.12],'ART_relay-cells');
+      torus(root,.14,.026,[side*.48,1.43,-.35],[0,0,0]);
+    }
+  }else if(visual==='prism'){
+    root.scale.set(.76,.80,1.08);
+    spike(root,.17,.48,[0,1.88,-.14],[0,0,0],m.glow);
+    for(const side of [-1,1]){
+      spike(root,.15,.57,[side*.37,1.26,-.31],[.6,0,side*.65]);
+      jewel(root,.13,[side*.38,1.31,.27],m.glow,[.7,1.1,.7],'ART_prism-optics');
+    }
+  }else if(visual==='bulwark'){
+    root.scale.set(1.17,1.0,1.08);
+    for(const side of [-1,1]){
+      plate(root,[.38,.68,.28],[side*.59,1.34,.14],m.armorLight,[0,side*.24,side*.08],'ART_bulwark-laminates');
+      plate(root,[.16,.52,.052],[side*.59,1.34,.31],m.glow,[0,0,side*.08],'ART_bulwark-strips');
+    }
+    torus(root,.30,.043,[0,1.40,.43],[0,0,0]);
   }else if(visual==='night'){
     root.scale.set(.91,1.15,.95);
     for(const side of [-1,1]){
@@ -425,7 +450,7 @@ function applyRiftArt(config, root, parts, m, builder) {
   // the visual response so the boss identity stays recognizable.
 }
 
-export function makeEnemyVisual(type, config) {
+export function makeEnemyVisual(type, config, { expeditionAI = false } = {}) {
   const root = new THREE.Group();
   root.name = `${config.name ?? type}`;
   const visualRoot = new THREE.Group();
@@ -454,6 +479,11 @@ export function makeEnemyVisual(type, config) {
   root.userData.glowMaterial = materials.glow;
   root.userData.groundOffset = ENEMY_GROUND_OFFSET;
   batchCosmeticChildren(visualRoot);
+  if(expeditionAI){
+    const indicator=cosmeticMesh(root,tintGeometry(new THREE.RingGeometry(.70,1.0,24)),new THREE.MeshBasicMaterial({color:0x72ffc2,side:THREE.DoubleSide,transparent:true,opacity:.8,depthWrite:false}),'ART_evolution-status',[0,-ENEMY_GROUND_OFFSET+.08,0],[-Math.PI/2,0,0]);
+    indicator.visible=false;
+    visualParts.evolutionIndicator=indicator;
+  }
   return { root, hitMeshes };
 }
 
@@ -516,7 +546,7 @@ function animateHunter(enemy, parts, time, motion) {
 function animateWarden(enemy, parts, time, motion) {
   animateLegs(parts.legs, time, motion, 0.19, 5.1);
   const orbWindup = windupFor(enemy, 'orbVolley');
-  const hazardWindup = windupFor(enemy, 'hazard');
+  const hazardWindup = Math.max(windupFor(enemy, 'hazard'), windupFor(enemy,'breach'));
   const recovery = Math.max(recoveryFor(enemy, 'orbVolley'), recoveryFor(enemy, 'hazard'));
   const phase = enemy.elitePhase ?? 1;
   restoreTransform(parts.crown);
@@ -583,6 +613,18 @@ export function updateEnemyVisual(enemy, dt) {
   const activeWindup = enemy.pendingAttack
     ? clamp01(1 - enemy.pendingAttack.remaining / Math.max(0.001, enemy.pendingAttack.duration ?? 0.001))
     : 0;
+  const indicator=parts.evolutionIndicator;
+  if(indicator){
+    const windup=enemy.pendingAttack?.support===true;
+    const exposed=(enemy.exposedFor??0)>0;
+    const warded=(enemy.wardRemaining??0)>0;
+    indicator.visible=!enemy.dead&&(windup||exposed||warded);
+    if(indicator.visible){
+      indicator.material.color.set(exposed?0xffde80:windup?enemy.config.color:0xffca76);
+      indicator.material.opacity=windup ? .45+activeWindup*.5 : .8;
+      indicator.scale.setScalar((isEliteEnemy(enemy.type)?1.45:.73)*(windup ? .9+activeWindup*.35 : 1));
+    }
+  }
   const glow = enemy.root.userData.glowMaterial;
   if (glow) glow.emissiveIntensity = glow.userData.baseEmissiveIntensity + activeWindup * 2.1;
 }

@@ -22,7 +22,7 @@ const errors = {
   insufficient:'Недостаточно монет.', 'insufficient-coins':'Недостаточно монет.', 'insufficient-funds':'Недостаточно монет.',
   'already-owned':'Этот облик уже есть в коллекции.', owned:'Этот облик уже есть в коллекции.',
   'not-owned':'Сначала получите этот облик.', 'collection-complete':'Все облики уже собраны.',
-  'random-unavailable':'Случайный выбор недоступен. Попробуйте позже.', 'invalid-skin':'Неизвестный облик.', 'invalid-scope':'Неизвестная модель.', 'invalid-item':'Неизвестный облик.',
+  'exclusive-skin':'Этот облик выдаётся за контракт.', 'random-unavailable':'Случайный выбор недоступен. Попробуйте позже.', 'invalid-skin':'Неизвестный облик.', 'invalid-scope':'Неизвестная модель.', 'invalid-item':'Неизвестный облик.',
 };
 const weaponName = scope => ARMORY_SCOPES.find(([id])=>id===scope)?.[1]??'Модель';
 
@@ -40,16 +40,16 @@ export class ArmoryView {
   }
   markup(){
     const s=this.state;const all=Array.isArray(s.items)?s.items:[];
-    const owned=all.filter(item=>item.owned).length;
-    const tabs=[['shop','Магазин','Список и цены'],['inventory','Коллекция',`${owned} / ${all.length}`],['case','Кейс','Условия и шансы']];
+    const purchased=all.filter(item=>!item.exclusive), rewards=all.filter(item=>item.exclusive), owned=all.filter(item=>item.owned).length, bought=purchased.filter(item=>item.owned).length, earnedRewards=rewards.filter(item=>item.owned).length;
+    const tabs=[['shop','Магазин',`${bought} / ${purchased.length}`],['inventory','Коллекция',`${owned} / ${all.length}`],['case','Кейс','Условия и шансы'],['rewards','Награды',`${earnedRewards} / ${rewards.length}`]];
     const selected=all.find(item=>item.id===s.equipped?.[this.scope])??defaultItem;
     const buttons=tabs.map(([id,label,detail])=>`<button type="button" class="armory-tab" data-armory-tab="${id}" aria-pressed="${this.tab===id}"><b>${label}</b><small>${detail}</small></button>`).join('');
     return `<section class="overlay-screen overlay-screen--archive" role="dialog" aria-modal="true" aria-labelledby="armory-title"><article class="archive-panel armory-panel"><header class="settings-header armory-header"><div><p class="eyebrow">VECTOR // ARMORY</p><h1 id="armory-title">Арсенал обликов</h1></div><div class="armory-wallet" aria-label="Баланс игровых монет"><span class="armory-coin" aria-hidden="true">V</span><div><strong>${money(s.coins)}</strong><small>ИГРОВЫХ МОНЕТ</small></div></div><button class="close-button" data-armory-action="back" aria-label="Закрыть">×</button></header>
-      <div class="archive-content armory-content"><section class="armory-intro"><div><span class="menu-kicker"><i></i> КОЛЛЕКЦИЯ ВНЕШНЕГО ВИДА</span><h2>Соберите свой арсенал.</h2><p>1 монета за робота, награда начисляется в конце завершённого боевого сеанса. Тренировка, чит-команды и выход до результата монет не дают. Облики меняют только внешность моделей, а не характеристики. Здесь нет реальных платежей, торговли, вывода средств или покупок за деньги.</p></div><div class="armory-stats"><span>Получено <b>${money(s.earned)}</b></span><span>Потрачено <b>${money(s.spent)}</b></span><span>Собрано <b>${owned} / ${all.length}</b></span></div></section>
+      <div class="archive-content armory-content"><section class="armory-intro"><div><span class="menu-kicker"><i></i> КОЛЛЕКЦИЯ ВНЕШНЕГО ВИДА</span><h2>Соберите свой арсенал.</h2><p>1 монета за робота, награда начисляется в конце завершённого боевого сеанса. Тренировка, чит-команды и выход до результата монет не дают. Облики меняют только внешность моделей, а не характеристики. Здесь нет реальных платежей, торговли, вывода средств или покупок за деньги.</p></div><div class="armory-stats"><span>Получено <b>${money(s.earned)}</b></span><span>Потрачено <b>${money(s.spent)}</b></span><span>За монеты <b>${bought} / ${purchased.length}</b></span><span>За контракты <b>${earnedRewards} / ${rewards.length}</b></span></div></section>
       <nav class="armory-tabs" aria-label="Разделы арсенала">${buttons}</nav>
       <section class="armory-scope"><label>Настраиваемая модель<select data-armory-scope aria-label="Модель для экипировки">${ARMORY_SCOPES.map(([id,name])=>`<option value="${id}" ${this.scope===id?'selected':''}>${name}</option>`).join('')}</select></label><div><small>ЭКИПИРОВАНО · ${esc(weaponName(this.scope))}</small><strong>${esc(selected?.name??'Стандарт') }</strong></div><small>Один облик можно применить к любой модели. Изображения показывают материал на карабине.</small></section>
       <p class="armory-message" role="status" aria-live="polite">${esc(this.message || (this.pending?'Сохранение изменения…':''))}</p>
-      ${this.tab==='case'?this.caseMarkup():this.catalogMarkup(this.tab==='inventory'?[defaultItem,...all.filter(item=>item.owned&&item.id!=='default')]:all)}
+      ${this.tab==='case'?this.caseMarkup():this.tab==='rewards'?'<p class="armory-reward-notice">Эксклюзивные облики выдаются автоматически за выполнение контрактов. Их нельзя купить за монеты или получить из кейса.</p>'+this.catalogMarkup(rewards):this.catalogMarkup(this.tab==='inventory'?[defaultItem,...all.filter(item=>item.owned&&item.id!=='default')]:purchased)}
       </div><footer class="settings-footer armory-footer"><span>Локальный профиль · только внутриигровая коллекция</span><button type="button" class="button-compact" data-armory-action="back">Назад</button></footer></article></section>`;
   }
   catalogMarkup(items){
@@ -57,16 +57,16 @@ export class ArmoryView {
     const active=this.state.equipped?.[this.scope]??'default';const busy=Boolean(this.pending);
     return `<div class="armory-grid">${items.map(item=>{
       const [tier,tint]=rarity(item),owned=Boolean(item.owned),equipped=owned&&item.id===active;
-      const button=owned?`<button type="button" class="armory-card-button ${equipped?'armory-equipped':''}" data-armory-action="equip" data-armory-id="${esc(item.id)}" ${equipped||busy?'disabled':''}>${equipped?'✓ Экипировано':'Экипировать'}</button>`:`<button type="button" class="armory-card-button armory-buy" data-armory-action="purchase" data-armory-id="${esc(item.id)}" ${busy||int(this.state.coins)<int(item.price)?'disabled':''}>${int(this.state.coins)<int(item.price)?'Не хватает · ': 'Купить · '}${money(item.price)} монет</button>`;
-      return `<article class="armory-card" style="--rarity-color:${tint}">${preview(item)}<div class="armory-card-body"><div class="armory-card-meta"><span><i></i>${tier}</span><small>${owned?'В КОЛЛЕКЦИИ':money(item.price)+' МОНЕТ'}</small></div><h3>${esc(item.name)}</h3><p>${esc(item.description??'Декоративная отделка модели.')}</p>${button}</div></article>`;
+      const button=owned?`<button type="button" class="armory-card-button ${equipped?'armory-equipped':''}" data-armory-action="equip" data-armory-id="${esc(item.id)}" ${equipped||busy?'disabled':''}>${equipped?'✓ Экипировано':'Экипировать'}</button>` :item.exclusive?`<div class="armory-contract-locked"><small>НАГРАДА ЗА КОНТРАКТ</small><strong>${esc(item.source??'Выполните контракт')}</strong></div>`:`<button type="button" class="armory-card-button armory-buy" data-armory-action="purchase" data-armory-id="${esc(item.id)}" ${busy||int(this.state.coins)<int(item.price)?'disabled':''}>${int(this.state.coins)<int(item.price)?'Не хватает · ': 'Купить · '}${money(item.price)} монет</button>`;
+      return `<article class="armory-card" style="--rarity-color:${tint}">${preview(item)}<div class="armory-card-body"><div class="armory-card-meta"><span><i></i>${tier}</span><small>${owned?'В КОЛЛЕКЦИИ':item.exclusive?'КОНТРАКТ':money(item.price)+' МОНЕТ'}</small></div><h3>${esc(item.name)}</h3><p>${esc(item.description??'Декоративная отделка модели.')}</p>${button}</div></article>`;
     }).join('')}</div>`;
   }
   caseMarkup(){
     const s=this.state, odds=Array.isArray(s.caseOdds)?s.caseOdds:[], price=int(s.casePrice??50), no=Boolean(s.collectionComplete)||!odds.length, affordable=int(s.coins)>=price;
     const reveal=this.reveal;
-    return `<section class="armory-case"><div class="armory-case-art" aria-hidden="true"><div class="armory-crate"><i></i><b>V//N</b><span></span></div><small>КОНТЕЙНЕР ОБЛИКОВ</small></div><div class="armory-case-copy"><span class="menu-kicker"><i></i> ОДНО ОТКРЫТИЕ</span><h2>Кейс коллекции</h2><p>За ${money(price)} игровых монет получите один из ещё не собранных обликов. Повторных предметов нет. Каждый оставшийся предмет имеет одинаковый шанс. ${odds.length?'Сейчас: 1/'+odds.length+' ('+pct(1/odds.length)+') для каждого предмета. ':''}Вы также можете выбрать нужный облик напрямую в магазине.</p><button class="armory-open" type="button" data-armory-action="open" ${no||!affordable||this.pending?'disabled':''}>${no?'Коллекция собрана':!affordable?'Не хватает монет · '+money(price):'Открыть один кейс · '+money(price)+' монет'}</button><small>Без платежей и обмена. Результат сразу, без анимации ожидания.</small></div></section>
+    return `<section class="armory-case"><div class="armory-case-art" aria-hidden="true"><div class="armory-crate"><i></i><b>V//N</b><span></span></div><small>КОНТЕЙНЕР ОБЛИКОВ</small></div><div class="armory-case-copy"><span class="menu-kicker"><i></i> ОДНО ОТКРЫТИЕ</span><h2>Кейс коллекции</h2><p>За ${money(price)} игровых монет получите один из ещё не собранных обликов магазина. Контрактные награды не входят в кейс. Повторных предметов нет. Каждый оставшийся предмет имеет одинаковый шанс. ${odds.length?'Сейчас: 1/'+odds.length+' ('+pct(1/odds.length)+') для каждого предмета. ':''}Вы также можете выбрать нужный облик напрямую в магазине.</p><button class="armory-open" type="button" data-armory-action="open" ${no||!affordable||this.pending?'disabled':''}>${no?'Все облики кейса собраны':!affordable?'Не хватает монет · '+money(price):'Открыть один кейс · '+money(price)+' монет'}</button><small>Без платежей и обмена. Результат сразу, без анимации ожидания.</small></div></section>
       ${reveal?`<section class="armory-reveal" role="status" tabindex="-1"><div>${preview(reveal)}</div><div><span class="menu-kicker"><i></i> ПОЛУЧЕН ОБЛИК</span><h3>${esc(reveal.name)}</h3><p>Добавлен в вашу локальную коллекцию. Экипировать можно в разделе «Коллекция».</p><button type="button" data-armory-tab="inventory">Перейти в коллекцию</button></div></section>`:''}
-      <section class="armory-odds"><header><div><h3>Текущие шансы</h3><p>${odds.length?('Каждый из '+odds.length+' оставшихся предметов: точно 1/'+odds.length+'. Проценты ниже округлены.'):'Все предметы собраны; открытие недоступно.'}</p></div><span>${odds.length} ПРЕДМЕТОВ</span></header>
+      <section class="armory-odds"><header><div><h3>Текущие шансы</h3><p>${odds.length?('Каждый из '+odds.length+' оставшихся предметов: точно 1/'+odds.length+'. Проценты ниже округлены.'):'Все облики магазина собраны; открытие недоступно.'}</p></div><span>${odds.length} ПРЕДМЕТОВ</span></header>
       <div class="armory-odds-grid">${odds.map(item=>`<div style="--rarity-color:${rarity(item)[1]}"><span><i></i>${esc(item.name)}</span><b>${pct(item.chance)}</b><small>${rarity(item)[0]}</small></div>`).join('')}</div></section>`;
   }
   bind(container){
@@ -101,7 +101,7 @@ export class ArmoryView {
   perform(action,id){
     if(this.pending||!['purchase','open','equip'].includes(action))return false;
     const item=id==='default'?defaultItem:this.state.items?.find(i=>i.id===id);
-    if(action==='purchase'&&(!item||item.owned||int(this.state.coins)<int(item.price)))return false;
+    if(action==='purchase'&&(!item||item.exclusive||item.owned||int(this.state.coins)<int(item.price)))return false;
     if(action==='equip'&&(!item?.owned||this.state.equipped?.[this.scope]===id))return false;
     if(action==='open'&&(this.state.collectionComplete||!this.state.caseOdds?.length||int(this.state.coins)<int(this.state.casePrice??50)))return false;
     this.pending={action,id,scope:this.scope};this.message='Сохранение изменения…';this.render();

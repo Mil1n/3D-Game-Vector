@@ -132,6 +132,21 @@ export const ENEMY_CONFIGS=deepFreeze({
     health:76,shield:0,speed:7.1,acceleration:21,damage:16,spawnCost:3,score:180,
     radius:.43,experience:30,color:'#f9e454',rift:{windup:.27,rest:.68,visual:'skitter'},
   }),
+  relay:variant('trooper','relay',{
+    name:'Мех-ретранслятор',description:'Поддерживает соседние щиты короткими, прерываемыми зарядами.',
+    role:'support',health:88,shield:18,speed:3.75,damage:5,spawnCost:3,score:210,experience:32,color:'#72ffc2',
+    rift:{burst:1,windup:.50,rest:2.1,visual:'relay'}, evolution:{ability:'repair',windup:1.0,range:9,rest:7,charges:3},
+  }),
+  'prism-scout':variant('hunter','prism-scout',{
+    name:'Призматический разведчик',description:'Быстрый сканер; сообщает только увиденные позиции ближайшим роботам.',
+    role:'scout',health:60,shield:0,speed:6.5,damage:12,spawnCost:2,score:140,experience:23,color:'#72bdff',
+    rift:{windup:.46,rest:1.05,visual:'prism'}, evolution:{ability:'signal',windup:.72,range:14,rest:5,charges:5},
+  }),
+  bulwark:variant('trooper','bulwark',{
+    name:'Призматический бастион',description:'Создаёт временную видимую оболочку для соседних дронов; сам остаётся уязвим.',
+    role:'guardian',health:145,shield:42,speed:2.9,damage:10,spawnCost:4,score:260,experience:40,color:'#ffca76',
+    rift:{burst:1,windup:.80,rest:1.9,visual:'bulwark'}, evolution:{ability:'ward',windup:1.1,range:8,rest:8,charges:3},
+  }),
   'night-overseer':elite('night-overseer',{
     name:'Ночной Архонт',description:'Неоновый страж мегаполиса; меняет ритм сфер и фазовых зон.',
     health:1050,shield:310,damage:27,spawnCost:19,score:3350,color:'#40e5ff',
@@ -152,6 +167,15 @@ export const ENEMY_CONFIGS=deepFreeze({
     health:1170,shield:300,speed:3.85,damage:28,spawnCost:20,score:3750,color:'#b9a2ff',
     rift:{visual:'orbital',pattern:['orbVolley','hazard','orbVolley','orbVolley'],windup:.45,hazardWindup:.88,rest:1.12,count:[6,7,8],radius:[2.8,3.2,3.5],hazardDuration:3.1,hazardColor:'#bb8bff'},
   }),
+});
+// Expedition stages are intentionally separate from the classic attack tables.
+// Pulse warnings lock to a visible deck; a break opens a counterplay window.
+export const EXPEDITION_BOSS_STAGES=deepFreeze({
+  warden:[['orbVolley'],['hazard','orbVolley'],['breach','orbVolley','hazard']],
+  'night-overseer':[['orbVolley','orbVolley'],['hazard','orbVolley'],['breach','orbVolley','orbVolley']],
+  'foundry-titan':[['hazard','orbVolley'],['breach','hazard'],['hazard','breach','orbVolley']],
+  'frost-archon':[['orbVolley','hazard'],['hazard','breach'],['breach','hazard','hazard']],
+  'orbital-leviathan':[['orbVolley','orbVolley'],['orbVolley','breach'],['breach','orbVolley','hazard','orbVolley']],
 });
 export const BOSS_FOR_MAP=deepFreeze({
   'night-district':'night-overseer','iron-foundry':'foundry-titan','frost-station':'frost-archon','orbital-rift':'orbital-leviathan',

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DEFAULT_WEAPON_SKIN, SKIN_BY_ID } from '../configs/skinConfigs.js';
+import { DEFAULT_WEAPON_SKIN, ALL_SKIN_BY_ID } from '../configs/skinConfigs.js';
 
 // Model-local surface pattern: no images, no external assets, no material or
 // geometry duplication. All finishes share one bounded fragment-shader program.
@@ -25,7 +25,14 @@ const shaderPattern = /* glsl */`
     if(style<9.5){float shards=fract(a*2.0+floor(b*4.0)*.37);return smoothstep(.20,.82,shards)*.70;}
     if(style<10.5){float diamonds=max(vskinLine(a*5.0,.025),vskinLine(b*5.0,.025));float dots=1.0-smoothstep(.05,.13,length(fract(vec2(a,b)*5.0)-vec2(.5)));return max(diamonds,dots)*.83;}
     if(style<11.5){float r=length(uv*vec2(.80,1.4)-vec2(.2,-.18));float ring=vskinLine(r*7.0+sin(a*9.0)*.16,.045);return max(ring,smoothstep(.15,.83,sin(r*16.0))*.42)*.74;}
-    float wave=.5+.5*sin(uv.x*16.0+sin(uv.y*11.0)*2.4);return smoothstep(.35,.91,wave)*.71;
+    if(style<12.5){float wave=.5+.5*sin(uv.x*16.0+sin(uv.y*11.0)*2.4);return smoothstep(.35,.91,wave)*.71;}
+    if(style<13.5){vec2 d=uv-vec2(.1,-.28);float r=length(d);float rays=vskinLine(atan(d.y,d.x)*1.8,.07);return max(vskinLine(r*4.5,.04),rays*.62)*.78;}
+    if(style<14.5){vec2 cell=uv*7.0;float dots=1.0-smoothstep(.04,.17,length(fract(cell)-vec2(.5,.5)));return max(dots,vskinLine((uv.x+uv.y)*3.1,.035)*.52)*.84;}
+    if(style<15.5){float pulse=uv.y*7.0+sin(uv.x*9.0)*.35;return max(vskinLine(pulse,.065),vskinLine(pulse*2.0,.025)*.35)*.80;}
+    if(style<16.5){float q=abs(fract(a*4.0)-.5)+abs(fract(b*4.0)-.5);return (1.0-smoothstep(.1,.18,abs(q-.45)))*.72;}
+    if(style<17.5){float crown=abs(fract(uv.x*5.0)-.5);return max(vskinLine(uv.y*4.0+crown*1.1,.055),vskinLine(uv.y*4.0,.025)*.45)*.86;}
+    if(style<18.5){vec2 q=vec2(uv.x*7.0+floor(uv.y*5.0)*.23,uv.y*5.0);return max(vskinLine(q.x,.045)*step(.25,fract(q.y)),vskinLine(q.y,.06))*.76;}
+    float topology=sin(uv.x*11.0+cos(uv.y*9.0))+sin(uv.y*15.0+cos(uv.x*6.0));return vskinLine(topology*1.4,.04)*.84;
   }
 `;
 
@@ -73,9 +80,9 @@ const roles=new Set(['weapon-shell','weapon-shell-light','weapon-dark','weapon-a
 
 /** Apply only appearance. Returns false for missing model or invalid ID. */
 export function applyWeaponSkin(model,skinId=DEFAULT_WEAPON_SKIN) {
-  if(!model?.userData?.materials || (skinId!==DEFAULT_WEAPON_SKIN && !Object.hasOwn(SKIN_BY_ID,skinId)))return false;
+  if(!model?.userData?.materials || (skinId!==DEFAULT_WEAPON_SKIN && !Object.hasOwn(ALL_SKIN_BY_ID,skinId)))return false;
   if(model.userData.skinId===skinId)return true;
-  const config=SKIN_BY_ID[skinId];
+  const config=ALL_SKIN_BY_ID[skinId];
   for(const material of model.userData.materials){
     if(!roles.has(material.name))continue;
     const original=snapshot(material);

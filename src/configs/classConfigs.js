@@ -55,5 +55,5 @@ export function normalizeClassLoadout(loadout={}, level=1) {
 }
 
 export function canUseClassLoadout(modeInfo={}, mapConfig={}) {
-  return modeInfo?.mode === 'story' || (modeInfo?.mode === 'practice' && Boolean(mapConfig?.rift || mapConfig?.custom));
+  return ['story','expedition'].includes(modeInfo?.mode) || (modeInfo?.mode === 'practice' && Boolean(mapConfig?.rift || mapConfig?.custom));
 }

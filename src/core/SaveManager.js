@@ -1,3 +1,4 @@
+import { getContractState } from './contracts.js';
 import { beginArmoryRun, cancelArmoryRun, applyArmoryAction, getArmoryState } from './armoryEconomy.js';
 import { EventBus } from './EventBus.js';
 import {
@@ -453,6 +454,8 @@ export class SaveManager {
     this.eventBus.emit('progression:updated', result);
     return result;
   }
+
+  getContractState() { return getContractState(this.getProfile() ?? {}); }
 
   getArmoryState() { return getArmoryState(this.getProfile() ?? {}); }
 

@@ -27,6 +27,8 @@ export const ACHIEVEMENTS = Object.freeze([
   { id: 'trial_complete', name: 'МАРШРУТ ЗАВЕРШЁН', description: 'Завершить испытание на время.', test: ({ progression }) => progression.personalBests.trial?.victory === true },
   { id: 'mode_explorer', name: 'ИССЛЕДОВАТЕЛЬ РЕЖИМОВ', description: 'Записать результаты в трёх разных режимах.', test: ({ progression }) => RUN_MODES.filter((mode) => progression.modeStats[mode].runs > 0).length >= 3 },
   { id: 'daily_record', name: 'ПЕРВЫЙ ДЕНЬ', description: 'Записать результат ежедневного задания.', test: ({ progression }) => progression.dailyResults.length >= 1 },
+  { id: 'expedition_first', name: 'ЗА ГОРИЗОНТОМ', description: 'Успешно завершить первую экспедицию.', test: ({ progression }) => progression.modeStats.expedition?.wins >= 1 },
+  { id: 'expedition_veteran', name: 'КАРТОГРАФ', description: 'Успешно завершить пять экспедиций.', test: ({ progression }) => progression.modeStats.expedition?.wins >= 5 },
   { id: 'daily_rhythm', name: 'РИТМ НУЛЯ', description: 'Записать результаты в три разные даты.', test: ({ progression }) => progression.dailyResults.length >= 3 },
 ].map(Object.freeze));
 
@@ -106,8 +108,8 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
     at: now, xpEarned: result.xp ?? result.experience ?? result.xpEarned ?? 0,
   }, mode);
   const details = normalizeProgressionDetails(profile);
-  const resultEnvelope = { profile, mode, summary: { ...run, xpEarned: 0 }, newBest: false, unlocked: [], accepted: false, duplicate: false, xpAwarded: 0, coinsAwarded:0 };
-  const rejected = (extra = {}) => ({ ...resultEnvelope, ...extra, profile:settleArmoryRun(profile,result,modeInfo,{accepted:false}).profile });
+  const resultEnvelope = { profile, mode, summary: { ...run, xpEarned: 0 }, newBest: false, unlocked: [], accepted: false, duplicate: false, xpAwarded: 0, coinsAwarded:0, contractsAwarded:[] };
+  const rejected = (extra = {}) => ({ ...resultEnvelope, ...extra, profile:settleArmoryRun(profile,result,modeInfo,{accepted:false,now}).profile });
   if (result.recordEligible === false || modeInfo.recordEligible === false || mode === 'practice' || mode === 'daily' && !run.dailyKey || mode === 'trial' && run.victory && run.duration <= 0) return rejected();
   if (mode === 'story' && (!run.chapterId || !isCampaignChapterUnlocked(run.chapterId, details.campaignCompleted) || getCampaignChapter(run.chapterId)?.mapId !== run.mapId)) return rejected();
   if (run.id && details.seenRunIds.includes(run.id)) return rejected({duplicate:true});
@@ -118,7 +120,7 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
   if (mode === 'daily' && !existingDaily && details.dailyCutoff && run.dailyKey <= details.dailyCutoff) {
     return rejected({duplicate:true});
   }
-  const settled=settleArmoryRun(profile,result,modeInfo);
+  const settled=settleArmoryRun(profile,result,modeInfo,{now});
   profile=settled.profile;
   // Reuse the same mutation's settled wallet instead of overwriting it with
   // the pre-run normalized snapshot while applying stats/history.
@@ -192,6 +194,6 @@ export function applyRunProgression(current, result = {}, { now = new Date().toI
   profile.progression.achievements = clone(entries);
   return {
     profile, mode, summary: run, newBest: better && (mode === 'trial' || !!previousBest || run.score > 0 || run.victory),
-    unlocked, coinsAwarded:settled.coinsAwarded, accepted: !dailyRetry || improvedDaily, duplicate: dailyRetry, xpAwarded: mode === 'normal' ? run.xpEarned : 0,
+    unlocked, coinsAwarded:settled.coinsAwarded, contractsAwarded:settled.contractsAwarded??[], accepted: !dailyRetry || improvedDaily, duplicate: dailyRetry, xpAwarded: mode === 'normal' ? run.xpEarned : 0,
   };
 }

@@ -2,6 +2,8 @@ import './styles/main.css';
 import './styles/navigator.css';
 import './styles/workshop.css';
 import './styles/armory.css';
+import './styles/evolution.css';
+import './styles/evolution-shell.css';
 import { Game } from './core/Game.js';
 
 const canvas = document.querySelector('#game-canvas');

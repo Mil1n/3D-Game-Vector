@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { pickupArt } from '../visuals/modelArt.js';
-import { ENEMY_CONFIGS, enemyArchetype, isEliteEnemy } from '../configs/enemyConfigs.js';
+import { ENEMY_CONFIGS, EXPEDITION_BOSS_STAGES, enemyArchetype, isEliteEnemy } from '../configs/enemyConfigs.js';
 import {
   disposeEnemyVisual,
   ENEMY_GROUND_OFFSET,
@@ -175,6 +175,7 @@ export class EnemySystem {
     this.attackTokenAccumulator = 0;
     this.maxAttackers = difficulty === 'easy' ? 2 : difficulty === 'hard' ? 4 : 3;
     this.aiFrozen = false;
+    this.expeditionAI = false;
     this.disposed = false;
     this.hitReactionIntensity = Number.isFinite(Number(hitReactionIntensity))
       ? THREE.MathUtils.clamp(Number(hitReactionIntensity), 0, 1)
@@ -202,6 +203,10 @@ export class EnemySystem {
       this.eventBus?.on?.('combat:shot', (event) => this.onNoise(event)),
       this.eventBus?.on?.('debug:freeze-ai', ({ enabled }) => { this.aiFrozen = enabled; }),
     ].filter(Boolean);
+  }
+
+  setExpeditionAI(enabled = false) {
+    this.expeditionAI = enabled === true;
   }
 
   setDifficulty(difficulty) {
@@ -233,7 +238,7 @@ export class EnemySystem {
     const spawnPosition = position?.clone?.()
       ?? this.arena?.getEnemySpawn?.(this.player.position, this.player.forward)
       ?? new THREE.Vector3((this.random() - 0.5) * 20, 0, (this.random() - 0.5) * 20);
-    const visual = makeEnemyVisual(type, config);
+    const visual = makeEnemyVisual(type, config, { expeditionAI: this.expeditionAI });
     const id = `enemy-${++this.sequence}`;
     const difficultyHealth = this.difficulty === 'hard' ? 1.08 : 1;
     const maxHealth = (config.health ?? (isEliteEnemy(type) ? 650 : enemyArchetype(type) === 'hunter' ? 90 : 120)) * difficultyHealth * (options.healthScale ?? 1);
@@ -269,6 +274,11 @@ export class EnemySystem {
       hasAttackToken: false,
       elitePhase: 1,
       attackSequence: 0,
+      abilityCharges: config.evolution?.charges ?? 0,
+      abilityCooldown: 1.0,
+      wardRemaining: 0,
+      wardSource: null,
+      exposedFor: 0,
       visualTime: 0,
       visualRecovery: null,
       hitReaction: {
@@ -338,6 +348,11 @@ export class EnemySystem {
       }
       enemy.stateTime += dt;
       enemy.attackCooldown = Math.max(0, enemy.attackCooldown - dt);
+      if (this.expeditionAI) {
+        enemy.abilityCooldown = Math.max(0, enemy.abilityCooldown - dt);
+        enemy.exposedFor = Math.max(0, enemy.exposedFor - dt);
+        enemy.wardRemaining = this.byId.get(enemy.wardSource)?.dead ? 0 : Math.max(0, enemy.wardRemaining - dt);
+      }
       enemy.lastSeenAge += dt;
       enemy.lastHeardAge += dt;
       enemy.thinkIn -= dt;
@@ -378,6 +393,7 @@ export class EnemySystem {
       enemy.searchRemaining = perception.searchTime ?? 4;
     }
 
+    if (this.expeditionAI && this.thinkExpeditionSupport(enemy, distance, lineOfSight)) return;
     if (enemyArchetype(enemy.type) === 'hunter') this.thinkHunter(enemy, distance, lineOfSight);
     else if (isEliteEnemy(enemy.type)) this.thinkWarden(enemy, distance, lineOfSight);
     else this.thinkTrooper(enemy, distance, lineOfSight);
@@ -399,6 +415,80 @@ export class EnemySystem {
         enemy.stateTime = 0;
       }
     }
+  }
+
+  expeditionAllies(enemy, range) {
+    return this.enemies.filter(ally => ally !== enemy && !ally.dead && !isEliteEnemy(ally.type) &&
+      Math.abs(ally.root.position.y-enemy.root.position.y)<3 &&
+      ally.root.position.distanceToSquared(enemy.root.position)<=range*range &&
+      (this.arena?.hasLineOfSight?.(enemy.root.position,ally.root.position) ?? true));
+  }
+
+  thinkExpeditionSupport(enemy, distance, visible) {
+    const ability=enemy.config.evolution;
+    if (!ability || enemy.abilityCharges<=0) return false;
+    if (enemy.pendingAttack?.support) return true;
+    if (enemy.pendingAttack || enemy.abilityCooldown>0 || (!visible && enemy.lastSeenAge>3)) return false;
+    const allies=this.expeditionAllies(enemy, ability.range);
+    let target;
+    if(ability.ability==='repair') target=allies.filter(ally=>ally.maxShield-ally.shield>=14).sort((a,b)=>(b.maxShield-b.shield)-(a.maxShield-a.shield))[0];
+    else if(ability.ability==='ward') target=allies.find(ally=>ally.wardRemaining<=0);
+    else if(ability.ability==='signal' && visible) target=allies.find(ally=>ally.lastSeenAge>1.5 && ally.lastHeardAge>1.5);
+    if(!target)return false;
+    enemy.target.copy(enemy.root.position);
+    this.beginAttack(enemy,ability.ability,ability.windup);
+    enemy.pendingAttack.support=true;
+    enemy.pendingAttack.targetId=target.id;
+    enemy.pendingAttack.interruptDamage=0;
+    enemy.pendingAttack.lockMovement=true;
+    return true;
+  }
+
+  executeExpeditionSupport(enemy, attack) {
+    const ability=enemy.config.evolution;
+    if(!ability || enemy.abilityCharges<=0)return;
+    const allies=this.expeditionAllies(enemy,ability.range);
+    const target=allies.find(ally=>ally.id===attack.targetId);
+    const affected=[];
+    enemy.abilityCooldown=ability.rest;
+    enemy.attackCooldown=Math.max(enemy.attackCooldown,1.15);
+    if (!target)return;
+    if(attack.kind==='repair') {
+      const restored=Math.min(32,target.maxShield-target.shield);
+      if(restored>0){target.shield+=restored;this.updateShieldVisual(target);affected.push(target);}
+    } else if(attack.kind==='ward') {
+      for(const ally of [target,...allies.filter(a=>a!==target)].filter(a=>a.wardRemaining<=0).slice(0,2)){
+        ally.wardSource=enemy.id;ally.wardRemaining=3.0;affected.push(ally);
+      }
+    } else if(attack.kind==='signal') {
+      const eye=enemy.root.position.clone().add(new THREE.Vector3(0,1.5,0));
+      if(!this.player?.position || eye.distanceToSquared(this.player.position)>enemy.config.sightRange**2 ||
+        !(this.arena?.hasLineOfSight?.(eye,this.player.position) ?? true))return;
+      const relative=this.player.position.clone().sub(eye);
+      if(relative.length()>7 && enemy.forward.dot(relative.setY(0).normalize())<Math.cos(enemy.config.fieldOfView*Math.PI/360))return;
+      for(const ally of allies.filter(a=>a.lastSeenAge>1.5 && a.lastHeardAge>1.5).slice(0,3)){
+        ally.lastKnown.copy(this.player.position);ally.lastHeardAge=0;
+        if(['patrol','search','suspicious'].includes(ally.state))this.setState(ally,'investigate');
+        affected.push(ally);
+      }
+    }
+    if(!affected.length)return;
+    enemy.abilityCharges--;
+    this.effects?.spawnShiftPulse?.(enemy.root.position,3.8);
+    for(const ally of affected)this.effects?.spawnImpact?.(ally.root.position.clone().add(new THREE.Vector3(0,1,0)),UP,enemy.config.color,5);
+    this.eventBus?.emit?.('enemy:support',{id:enemy.id,type:enemy.type,ability:attack.kind,targets:affected.map(a=>a.id)});
+  }
+
+  cancelExpeditionAttack(enemy, cause='interrupted') {
+    const pending=enemy.pendingAttack;
+    if(!pending || (!pending.support && pending.kind!=='breach'))return false;
+    if(pending.warning){pending.warning.active=false;pending.warning.mesh.visible=false;}
+    enemy.pendingAttack=null;enemy.telegraph=0;
+    enemy.attackCooldown=Math.max(enemy.attackCooldown,1.25);
+    if(pending.support)enemy.abilityCooldown=Math.max(enemy.abilityCooldown,3.0);
+    else enemy.exposedFor=1.6;
+    this.eventBus?.emit?.('enemy:interrupted',{id:enemy.id,type:enemy.type,attack:pending.kind,cause});
+    return true;
   }
 
   thinkTrooper(enemy, distance, visible) {
@@ -456,6 +546,11 @@ export class EnemySystem {
     const nextPhase = healthRatio < 0.34 ? 3 : healthRatio < 0.67 ? 2 : 1;
     if (nextPhase !== enemy.elitePhase) {
       enemy.elitePhase = nextPhase;
+      if(this.expeditionAI){
+        this.cancelExpeditionAttack(enemy,'phase-transition');
+        enemy.pendingAttack=null;enemy.telegraph=0;enemy.attackSequence=0;
+        enemy.attackCooldown=Math.max(enemy.attackCooldown,1.25);enemy.exposedFor=1.25;
+      }
       enemy.shield = Math.min(enemy.maxShield * 0.55, enemy.shield + enemy.maxShield * 0.38);
       this.updateShieldVisual(enemy);
       this.effects.spawnShiftPulse(enemy.root.position, 9);
@@ -470,6 +565,14 @@ export class EnemySystem {
     else enemy.target.copy(enemy.root.position);
     if (enemy.attackCooldown <= 0 && enemy.pendingAttack == null) {
       const profile=enemy.config.rift;
+      if(this.expeditionAI){
+        // Expedition telegraphs are distinct from the original boss schedule.
+        const pattern=EXPEDITION_BOSS_STAGES[enemy.type]?.[enemy.elitePhase-1] ?? EXPEDITION_BOSS_STAGES.warden[enemy.elitePhase-1];
+        const kind=pattern[enemy.attackSequence++%pattern.length];
+        if(kind==='breach' && this.beginExpeditionBreach(enemy))return;
+        this.beginAttack(enemy,kind==='hazard'?'hazard':'orbVolley',kind==='hazard'?1.25:Math.max(.65,profile?.windup??.85));
+        return;
+      }
       const attack = profile?.pattern ? profile.pattern[enemy.attackSequence++ % profile.pattern.length] : enemy.elitePhase >= 2 && this.random() < 0.5 ? 'hazard' : 'orbVolley';
       this.beginAttack(enemy, attack, attack === 'hazard' ? (profile?.hazardWindup ?? 1.1) : (profile?.windup ?? 0.55));
       if (attack === 'hazard') this.eventBus?.emit?.('enemy:warden-block', { position: this.player.position.clone(), duration: 5 });
@@ -706,6 +809,24 @@ export class EnemySystem {
     enemy.lastPosition.copy(enemy.root.position);
   }
 
+  beginExpeditionBreach(enemy) {
+    const target=this.player.position.clone();
+    const surface=this.arena?.getSurfaceHeight?.(target,{currentY:target.y-1,above:1.6,below:8});
+    if(this.arena?.getSurfaceHeight && !Number.isFinite(surface))return false;
+    const warning=this.hazards.items.find(zone=>!zone.active);
+    if(!warning)return false;
+    const telegraph=1.45;
+    const radius=enemy.config.rift?.radius?.[enemy.elitePhase-1]??3.4;
+    warning.active=true;warning.mesh.visible=true;warning.verticalBound=true;warning.armed=false;
+    warning.color=enemy.config.rift?.hazardColor??enemy.config.color;
+    warning.mesh.position.set(target.x,(Number.isFinite(surface)?surface:0)+.055,target.z);
+    warning.radius=radius;warning.mesh.scale.setScalar(radius);warning.mesh.material.color.set(warning.color);warning.mesh.material.opacity=.35;
+    warning.telegraph=telegraph+.05;warning.duration=1.1;warning.tick=0;warning.damage=Math.min(18,enemy.config.hazardDamage??13);
+    this.beginAttack(enemy,'breach',telegraph);
+    enemy.pendingAttack.warning=warning;enemy.pendingAttack.lockMovement=true;enemy.pendingAttack.interruptDamage=0;
+    return true;
+  }
+
   beginAttack(enemy, kind, telegraph) {
     enemy.pendingAttack = { kind, remaining: telegraph, duration: telegraph, lockMovement: kind === 'hazard' || kind === 'melee' };
     enemy.telegraph = telegraph;
@@ -718,11 +839,17 @@ export class EnemySystem {
     enemy.pendingAttack.remaining -= dt;
     enemy.telegraph = Math.max(0, enemy.pendingAttack.remaining);
     if (enemy.pendingAttack.remaining > 0) return;
-    const kind = enemy.pendingAttack.kind;
+    const attack=enemy.pendingAttack;
+    const kind = attack.kind;
     enemy.pendingAttack = null;
     const recoveryDuration = kind === 'melee' ? 0.26 : kind === 'hazard' ? 0.38 : 0.18;
     enemy.visualRecovery = { kind, duration: recoveryDuration, remaining: recoveryDuration };
-    if (kind === 'melee') this.executeMelee(enemy);
+    if (this.expeditionAI && attack.support) this.executeExpeditionSupport(enemy,attack);
+    else if (this.expeditionAI && kind==='breach') {
+      if(attack.warning){attack.warning.armed=true;attack.warning.telegraph=.01;}
+      enemy.exposedFor=1.8;enemy.attackCooldown=2.15;
+      this.eventBus?.emit?.('enemy:exposed',{id:enemy.id,type:enemy.type,duration:1.8});
+    } else if (kind === 'melee') this.executeMelee(enemy);
     else if (kind === 'burst') this.executeBurst(enemy);
     else if (kind === 'orbVolley') this.executeOrbVolley(enemy);
     else if (kind === 'hazard') this.executeHazard(enemy);
@@ -775,6 +902,7 @@ export class EnemySystem {
     const hazard = this.hazards.next();
     hazard.mesh.position.set(target.x, Number.isFinite(surface) ? surface+.055 : .055, target.z);
     hazard.verticalBound=Boolean(profile);
+    hazard.armed=true;
     hazard.color=profile?.hazardColor ?? 0xb56cff;
     hazard.radius = profile?.radius?.[enemy.elitePhase-1] ?? (enemy.elitePhase >= 3 ? 3.8 : 3.1);
     hazard.mesh.scale.setScalar(hazard.radius);
@@ -848,7 +976,7 @@ export class EnemySystem {
       if (!hazard.active) continue;
       hazard.mesh.rotation.z += dt * 0.35;
       if (hazard.telegraph > 0) {
-        hazard.telegraph -= dt;
+        hazard.telegraph = hazard.armed===false ? Math.max(.02,hazard.telegraph-dt) : hazard.telegraph-dt;
         hazard.mesh.material.opacity = 0.18 + Math.sin(hazard.telegraph * 18) * 0.12;
         if (hazard.telegraph <= 0) {
           hazard.mesh.material.color.set(hazard.verticalBound ? hazard.color : 0xff446f);
@@ -917,6 +1045,7 @@ export class EnemySystem {
   }
 
   assignAttackTokens() {
+    if(this.expeditionAI)for(const enemy of this.enemies)enemy.hasAttackToken=false;
     const candidates = this.enemies
       .filter((enemy) => !enemy.dead && !isEliteEnemy(enemy.type) && ['combat', 'flank', 'takeCover'].includes(enemy.state))
       .sort((a, b) => a.root.position.distanceToSquared(this.player.position) - b.root.position.distanceToSquared(this.player.position));
@@ -1033,7 +1162,12 @@ export class EnemySystem {
   damage(enemyOrId, amount, context = {}) {
     const enemy = typeof enemyOrId === 'string' ? this.byId.get(enemyOrId) : enemyOrId;
     if (!enemy || enemy.dead || !Number.isFinite(amount) || amount <= 0) return { applied: 0, killed: false };
+    if(this.expeditionAI && enemy.pendingAttack && (enemy.pendingAttack.support || enemy.pendingAttack.kind==='breach')){
+      enemy.pendingAttack.interruptDamage=(enemy.pendingAttack.interruptDamage??0)+amount;
+      if(enemy.pendingAttack.interruptDamage>=(enemy.pendingAttack.support?22:95))this.cancelExpeditionAttack(enemy);
+    }
     let remaining = amount;
+    if(this.expeditionAI && enemy.wardRemaining>0 && this.byId.get(enemy.wardSource)?.dead===false)remaining*=.8;
     let absorbed = 0;
     if (enemy.shield > 0) {
       absorbed = Math.min(enemy.shield, remaining);
@@ -1042,17 +1176,23 @@ export class EnemySystem {
       this.updateShieldVisual(enemy);
       this.effects.spawnImpact(context.point ?? enemy.root.position, context.direction?.clone?.().negate?.() ?? UP, 0xb56cff, 7);
     }
-    if (remaining > 0) enemy.health -= remaining;
+    const healthDamage=remaining*(this.expeditionAI&&enemy.exposedFor>0?1.25:1);
+    if (remaining > 0) enemy.health -= healthDamage;
+    const applied=this.expeditionAI?absorbed+healthDamage:amount;
     this.setState(enemy, 'combat');
     enemy.lastKnown.copy(this.player.position);
     const killed = enemy.health <= 0;
-    this.triggerHitReaction(enemy, amount, context, { shieldOnly: absorbed > 0 && remaining <= 0, killed });
+    this.triggerHitReaction(enemy, applied, context, { shieldOnly: absorbed > 0 && remaining <= 0, killed });
     if (killed) this.kill(enemy, context);
-    else this.eventBus?.emit?.('enemy:damaged', { id: enemy.id, type: enemy.type, amount, health: enemy.health, maxHealth: enemy.maxHealth, shield: enemy.shield });
-    return { applied: amount, killed, health: Math.max(0, enemy.health), shield: enemy.shield };
+    else this.eventBus?.emit?.('enemy:damaged', { id: enemy.id, type: enemy.type, amount:applied, health: enemy.health, maxHealth: enemy.maxHealth, shield: enemy.shield });
+    return { applied, killed, health: Math.max(0, enemy.health), shield: enemy.shield };
   }
 
   kill(enemy, context = {}) {
+    if(this.expeditionAI){
+      this.cancelExpeditionAttack(enemy,'destroyed');
+      for(const ally of this.enemies)if(ally.wardSource===enemy.id){ally.wardRemaining=0;ally.wardSource=null;}
+    }
     enemy.dead = true;
     enemy.state = 'dead';
     enemy.health = 0;
@@ -1173,6 +1313,7 @@ export class EnemySystem {
       pickup.mesh.visible = false;
     }
     this.aiFrozen = false;
+    this.expeditionAI = false;
   }
 
   dispose() {

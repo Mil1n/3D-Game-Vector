@@ -43,7 +43,7 @@ export class ArenaNavigator {
     root.append(node);
   }
 
-  update({ mapId, position, yaw = 0, target = null } = {}) {
+  update({ mapId, position, yaw = 0, target = null, alternatives = [] } = {}) {
     if (!this.ctx || !valid(coords(position))) return;
     const map = resolveMapConfig(mapId);
     const ctx = this.ctx, size = this.canvas.width, center = size / 2;
@@ -90,7 +90,14 @@ export class ArenaNavigator {
         ctx.strokeRect(p.x-2,p.y-2,4,4);
       }
     }
-    if (mark) {
+    const branches=Array.isArray(alternatives)?alternatives.filter(a=>['archive','resonance'].includes(a?.id)&&valid(coords(a.position))).slice(0,2):[];
+    for (const branch of branches) {
+      const p=projectArenaPoint(map,branch.position,size);if(!p)continue;
+      ctx.fillStyle=branch.id==='archive'?'#67f5ff':'#d66cff';ctx.strokeStyle='#08131b';ctx.lineWidth=2;
+      ctx.beginPath();ctx.rect(p.x-5,p.y-5,10,10);ctx.fill();ctx.stroke();
+      ctx.font='bold 8px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#08131b';ctx.fillText(branch.id==='archive'?'A':'R',p.x,p.y+.5);
+    }
+    if (mark && !branches.length) {
       ctx.strokeStyle = '#ffcb77'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(mark.x, mark.y, 6, 0, 2*Math.PI); ctx.stroke();
       ctx.fillStyle = '#ffcb77'; ctx.beginPath(); ctx.arc(mark.x, mark.y, 2, 0, 2*Math.PI); ctx.fill();
@@ -100,8 +107,8 @@ export class ArenaNavigator {
     ctx.fillStyle = '#a4f5ea'; ctx.strokeStyle = '#10242d'; ctx.fill(); ctx.stroke(); ctx.restore();
     ctx.restore();
     const readout = objectiveReadout(position, target, yaw);
-    this.label.textContent = readout ? `Цель · ${readout.distance} м` : 'Нет активной точки';
-    this.detail.textContent = readout ? `По прямой · ${readout.elevation}` : 'Положение игрока · схематично';
+    this.label.textContent = branches.length ? 'Выбор маршрута · A / R' : readout ? `Цель · ${readout.distance} м` : 'Нет активной точки';
+    this.detail.textContent = branches.length ? branches.map(b=>`${b.id==='archive'?'Архив':'Резонанс'}: ${objectiveReadout(position,b.position,yaw)?.distance??0} м`).join(' · ') : readout ? `По прямой · ${readout.elevation}` : 'Положение игрока · схематично';
   }
 
   dispose() {

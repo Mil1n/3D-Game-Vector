@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OBB } from 'three/addons/math/OBB.js';
 import { makeEnvironmentProbe, makeSurfaceDetail } from '../visuals/environmentArt.js';
+import { buildEvolutionLandmarks, createEvolutionTransport, evolutionFacadeFinish } from '../visuals/evolutionScenery.js';
 
 // The scenery layer is deliberately cosmetic: no physics objects, no nav data,
 // no gameplay markers. Near-surface details sit a few millimetres above the
@@ -295,7 +296,17 @@ export class ArenaScenery {
       facade: standard(theme.skyline), distant: standard(theme.distantGlow),
       pulse: new THREE.MeshStandardMaterial({ color: theme.distantGlow, emissive: theme.distantGlow, emissiveIntensity: 0.38, roughness: 0.9, metalness: 0.08 }),
     };
-    if(theme.variant>=3){this.materials.distant.emissive.setHex(theme.distantGlow);this.materials.distant.emissiveIntensity=.9;}
+    if(theme.variant>=3){
+      this.materials.distant.emissive.setHex(theme.distantGlow);this.materials.distant.emissiveIntensity=.9;
+      // The mountain backdrop deliberately keeps its unpainted rock material.
+      if(theme.variant!==5){
+        this.facadeFinish=evolutionFacadeFinish(theme);
+        Object.assign(this.materials.facade,this.facadeFinish);
+        this.materials.facade.emissive.setHex(theme.distantGlow);
+        this.materials.facade.emissiveIntensity=.65;
+        this.materials.facade.needsUpdate=true;
+      }
+    }
     this.batches = new Map();
     this.signs = [];
     this.boundMaterials = [];
@@ -317,9 +328,13 @@ export class ArenaScenery {
     this._routes();
     this._walls();
     this._architecture(rampDecorationClearance(root,config));
-    if(theme.variant>=3) { this._riftDeckMarks(); this._riftSkyline(); this._interiorDetails(); } else this._skyline();
+    if(theme.variant>=3) {
+      this._riftDeckMarks(); this._riftSkyline(); this._interiorDetails();
+      this.landmarkProfile=buildEvolutionLandmarks(this);
+    } else this._skyline();
     if (!this.config.workshop) this._spireDetails();
     this._assemble();
+    if(this.landmarkProfile)this.ambientTransit=createEvolutionTransport(this,this.landmarkProfile);
     this._atmosphere();
     if (!this.config.workshop) this._reactorDais();
     root.add(this.root);
@@ -698,6 +713,8 @@ export class ArenaScenery {
     banks.forEach((b,bi)=>{
       for(let i=0;i<b.n;i++){
         const along=((i+.5)/b.n-.5)*b.width;
+        // Clear the centre of the north silhouette for its authored landmark.
+        if(bi===1 && Math.abs(along)<(variant===6?67:variant===5?61:54))continue;
         const frame={position:bi<2?[along,0,b.z]:[b.z,0,along],angle:b.angle};
         const k=hash(i+bi*173+variant*911)%13;
         const p=(tier,material,offset,size,rot=[0,frame.angle,0],geo='box')=>this._piece(tier,material,framePoint(frame,offset),size,rot,geo);
@@ -976,12 +993,20 @@ export class ArenaScenery {
     this.layers.high.visible=this.quality==='high';
     if(this.sky) this.sky.material.uniforms.atmosphereDetail.value=this.quality==='low'?0:1;
     if(this.reducedMotion || this.quality==='low') {this.materials.pulse.emissiveIntensity=0.38;if(this.sky)this.sky.material.uniforms.atmosphereTime.value=0;}
+    if(this.facadeFinish){
+      const on=this.quality!=='low';
+      const m=this.materials.facade,mapped=on?this.facadeFinish.map:null,emission=on?this.facadeFinish.emissiveMap:null;
+      if(m.map!==mapped||m.emissiveMap!==emission){m.map=mapped;m.emissiveMap=emission;m.needsUpdate=true;}
+      m.emissiveIntensity=on ? .65 : 0;
+    }
+    if(this.reducedMotion||this.quality!=='high')this.ambientTransit?.update(0);
   }
 
   update(elapsed) {
     // A very slow ambient modulation, never a strobe or a gameplay cue.
     if(this.reducedMotion || this.quality==='low') return;
     if(this.sky)this.sky.material.uniforms.atmosphereTime.value=elapsed;
+    if(this.quality==='high')this.ambientTransit?.update(elapsed);
     this.materials.pulse.emissiveIntensity=0.38+Math.sin(elapsed*0.65)*0.065;
   }
 
@@ -1001,6 +1026,8 @@ export class ArenaScenery {
     for(const {m,baseline:b} of this.overdriveBindings??[]){
       const {normalScale,...props}=b;Object.assign(m,props);m.normalScale.copy(normalScale);m.needsUpdate=true;
     }
+    this.ambientTransit?.dispose();
+    for(const texture of Object.values(this.facadeFinish??{}))texture.dispose();
     this.overdriveProbe?.dispose();
     for(const texture of Object.values(this.overdriveFinish??{}))texture.dispose();
     for(const texture of Object.values(this.foundationFinish??{}))texture.dispose();
